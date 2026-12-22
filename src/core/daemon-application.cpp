@@ -19,11 +19,13 @@
 
 #include "singleapplication.h"
 #include "src/core/controller.h"
+#include "src/core/singleinstance.h"
 #include "org_dharkael_flameshotadaptor.h"
 #include "src/core/flameshotdbusservice.h"
 #include "src/utils/pathinfo.h"
 #include "src/utils/systemnotification.h"
 
+#include <QByteArray>
 #include <QDBusConnection>
 #include <QLibraryInfo>
 #include <QTranslator>
@@ -96,22 +98,29 @@ void registerDbusService(Controller *controller)
 
 int runDaemonApplication(int argc, char *argv[])
 {
-    SingleApplication app(argc, argv);
+    // 单实例身份包含 DISPLAY：本地桌面与独立 VNC 会话各有一个 daemon。
+    // 等价写法（:0 / :0.0）由 DisplayManager 统一传导，这里不做规范化。
+    auto app = kfs::createSingleInstanceApplication(argc, argv);
 
+    const QByteArray display = kfs::displayInstanceUserData();
+    const QString displayName = display.isEmpty()
+            ? QStringLiteral("<unset>")
+            : QString::fromLocal8Bit(display);
     KLOG_INFO() << "daemon: single instance state"
-                << "primary=" << app.isPrimary()
-                << "secondary=" << app.isSecondary();
+                << "primary=" << app->isPrimary()
+                << "secondary=" << app->isSecondary()
+                << "display=" << displayName;
 
     // installTranslator 只保存指针，翻译对象必须活到 app.exec() 返回。
     QTranslator applicationTranslator;
     QTranslator qtTranslator;
-    installTranslations(app, applicationTranslator, qtTranslator);
+    installTranslations(*app, applicationTranslator, qtTranslator);
 
-    app.setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
-    app.setApplicationName(QStringLiteral("kiran-flameshot"));
-    app.setOrganizationName(QStringLiteral("Dharkael"));
+    app->setAttribute(Qt::AA_DontCreateNativeWidgetSiblings, true);
+    app->setApplicationName(QStringLiteral("kiran-flameshot"));
+    app->setOrganizationName(QStringLiteral("Dharkael"));
     KLOG_DEBUG() << "daemon: application identity"
-                 << app.applicationName() << app.organizationName();
+                 << app->applicationName() << app->organizationName();
 
     Controller *controller = Controller::getInstance();
     registerDbusService(controller);
@@ -119,7 +128,7 @@ int runDaemonApplication(int argc, char *argv[])
     controller->enableExports();
     KLOG_DEBUG() << "daemon: capture exports enabled, entering event loop";
 
-    const int exitCode = app.exec();
+    const int exitCode = app->exec();
     KLOG_INFO() << "daemon: event loop exited with code" << exitCode;
     return exitCode;
 }

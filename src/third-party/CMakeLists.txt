@@ -1,4 +1,10 @@
-# bundled 第三方源码，不做改动。
+# bundled 第三方源码。默认保持上游原样；确有必要时才做最小改动，并在
+# 下面登记改动点与原因，便于升级上游时复核。
+#
+# 已修改（相对上游 3.0.10）：
+#   singleapplication
+#     - 新增可选参数 applicationIdUserData，参与实例身份哈希；
+#     - 移除信号处理函数中的 Qt 析构与 exit，退出由应用事件循环处理；
 #
 # 这些库保留各自上游的许可证：
 #   singleapplication   MIT（见 singleapplication/LICENSE）

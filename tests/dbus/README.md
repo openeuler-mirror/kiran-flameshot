@@ -35,6 +35,7 @@ CMake 仅构建测试程序，不注册 CTest，不编排测试或执行断言�
 | `test_cold_activation_autostart` | 冷启动总线激活、真实实例身份、自启动文件生成、CLI reply |
 | `test_warm_autostart_disable` | 实例复用、自启动文件删除和配置值 |
 | `test_tray_configuration` | 真实 CLI 设置 trayicon true/false，检查配置效果与 reply |
+| `test_terminate_and_restart` | 同一显示和总线连续两次启动真实 daemon，验证 SIGTERM 后正常退出 |
 | `test_open_config` | 配置窗口 reply 和真实 owner 对应的可见 X11 窗口 |
 | `test_interface_contract` | 真实 introspection 的八个方法、两个信号的签名和 NoReply 语义 |
 | `test_capture_taken_raw` | 真实截图经 D-Bus 回传，CLI 输出可解码 PNG |

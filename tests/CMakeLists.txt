@@ -4,5 +4,6 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/common/KfsTestHelpers.cmake)
 
 add_subdirectory(common)
 add_subdirectory(cmake)
+add_subdirectory(core)
 add_subdirectory(dbus)
 add_subdirectory(editor)

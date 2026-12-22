@@ -95,6 +95,7 @@ class TestDBusDaemon : public QObject
     void test_warm_autostart_disable();
     void test_tray_configuration();
     void test_open_config();
+    void test_terminate_and_restart();
     void test_interface_contract();
     void test_capture_taken_raw();
     void test_capture_failed_signal();
@@ -254,6 +255,26 @@ void TestDBusDaemon::test_tray_configuration()
     }
     QString error;
     QVERIFY2(m_env->verifyOwner(&error), qPrintable(error));
+}
+
+void TestDBusDaemon::test_terminate_and_restart()
+{
+    if (dispatch(__func__))
+        return;
+
+    // 直接持有进程，区分正常退出、信号终止和崩溃。复用同一显示和总线验证接管。
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        QProcess daemon;
+        daemon.start(m_env->binary(), QStringList());
+        QVERIFY(daemon.waitForStarted());
+        QVERIFY(DbusTestEnvironment::waitUntil([&] {
+            return m_env->ownerPid() == daemon.processId();
+        }));
+        daemon.terminate();
+        QVERIFY(daemon.waitForFinished(5000));
+        QCOMPARE(daemon.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(daemon.exitCode(), 0);
+    }
 }
 
 void TestDBusDaemon::test_open_config()
