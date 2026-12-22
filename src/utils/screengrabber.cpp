@@ -18,6 +18,7 @@
 #include "screengrabber.h"
 #include "src/utils/filenamehandler.h"
 #include "src/utils/systemnotification.h"
+#include "src/utils/windowselection.h"
 #include <QPixmap>
 #include <QScreen>
 #include <QGuiApplication>
@@ -28,8 +29,10 @@
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QDir>
-#include <QX11Info>
 #include <QPainter>
+#include <QVector>
+#include <QX11Info>
+#include <qt5-log-i.h>
 // X11 头文件放在 Qt 头文件之后，避免 Xlib 宏（None/Bool/Status 等）污染 Qt 头
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
@@ -81,6 +84,32 @@ Window readNetActiveWindow(Display *dpy, Window root)
     Window active = *reinterpret_cast<Window *>(data);
     XFree(data);
     return active;
+}
+
+// _NET_CLIENT_LIST_STACKING：EWMH 定义为自底向上的窗口栈。
+// 返回空表示属性缺失（没有 WM 或 WM 不支持该属性）。
+QVector<Window> readClientListStacking(Display *dpy, Window root)
+{
+    QVector<Window> windows;
+    Atom atom = XInternAtom(dpy, "_NET_CLIENT_LIST_STACKING", True);
+    if (atom == None) {
+        return windows;
+    }
+    Atom actualType = None;
+    int actualFormat = 0;
+    unsigned long nItems = 0;
+    unsigned char *data = nullptr;
+    if (!getWindowProperty(dpy, root, atom, XA_WINDOW, 32, 1,
+                           &actualType, &actualFormat, &nItems, &data)) {
+        return windows;
+    }
+    const Window *ids = reinterpret_cast<const Window *>(data);
+    windows.reserve(static_cast<int>(nItems));
+    for (unsigned long i = 0; i < nItems; ++i) {
+        windows.append(ids[i]);
+    }
+    XFree(data);
+    return windows;
 }
 
 void readFrameExtents(Display *dpy, Window win,
@@ -228,7 +257,8 @@ QPixmap ScreenGrabber::grabEntireDesktop(bool &ok, bool includeCursor) {
         switch (m_info.windowManager()) {
         case DesktopInfo::GNOME: {
             // https://github.com/GNOME/gnome-shell/blob/695bfb96160033be55cfb5ac41c121998f98c328/data/org.gnome.Shell.Screenshot.xml
-            QString path = FileNameHandler().generateAbsolutePath(QDir::tempPath()) + ".png";
+            QString path = FileNameHandler().screenshotPath(QDir::tempPath(),
+                                                                    QStringLiteral("png"));
             QDBusInterface gnomeInterface(QStringLiteral("org.gnome.Shell"),
                                           QStringLiteral("/org/gnome/Shell/Screenshot"),
                                           QStringLiteral("org.gnome.Shell.Screenshot"));
@@ -351,19 +381,34 @@ QPixmap ScreenGrabber::grabActiveWindow(bool &ok, bool includeCursor) {
     }
 
     Window root = static_cast<Window>(QX11Info::appRootWindow());
-    Window active = readNetActiveWindow(dpy, root);
-    // 没有可截取的激活窗口（无 active、桌面/DOCK、隐藏或不可见）时退化为整屏，
-    // 避免用户点了「截取激活窗口」却只得到一句失败提示
-    if (active == None || !isValidCaptureTarget(dpy, active)) {
+    const Window active = readNetActiveWindow(dpy, root);
+    // 激活窗口优先；它不可截取时（托盘菜单/面板抢焦点、桌面、DOCK、隐藏或
+    // 不可见），沿窗口栈自顶向下再找一次，仍找不到才抓整屏。
+    const QVector<Window> stacking = readClientListStacking(dpy, root);
+    const Window target = windowselection::pickCaptureWindow<Window>(
+                active, stacking, [dpy](Window win) {
+                    return isValidCaptureTarget(dpy, win);
+                });
+
+    if (target == None) {
+        KLOG_WARNING() << "screengrabber: no capturable window"
+                       << "active=" << QString::number(active, 16)
+                       << "stacking=" << stacking.size()
+                       << "fallback=entire desktop";
         SystemNotification().sendMessage(
                     tr("No active window, capturing the entire desktop"));
         return grabEntireDesktop(ok, includeCursor);
+    }
+    if (target != active) {
+        KLOG_INFO() << "screengrabber: active window not capturable"
+                    << "active=" << QString::number(active, 16)
+                    << "using topmost window=" << QString::number(target, 16);
     }
 
     Window rootRet = None;
     int geomX = 0, geomY = 0;
     unsigned int cw = 0, ch = 0, border = 0, depth = 0;
-    if (!XGetGeometry(dpy, active, &rootRet, &geomX, &geomY, &cw, &ch, &border, &depth)) {
+    if (!XGetGeometry(dpy, target, &rootRet, &geomX, &geomY, &cw, &ch, &border, &depth)) {
         SystemNotification().sendMessage(tr("Unable to capture active window"));
         return QPixmap();
     }
@@ -375,7 +420,7 @@ QPixmap ScreenGrabber::grabActiveWindow(bool &ok, bool includeCursor) {
 
     int clientRootX = 0, clientRootY = 0;
     Window childIgnored = None;
-    if (!XTranslateCoordinates(dpy, active, root, 0, 0,
+    if (!XTranslateCoordinates(dpy, target, root, 0, 0,
                                &clientRootX, &clientRootY, &childIgnored)) {
         SystemNotification().sendMessage(tr("Unable to capture active window"));
         return QPixmap();
@@ -383,7 +428,7 @@ QPixmap ScreenGrabber::grabActiveWindow(bool &ok, bool includeCursor) {
     Q_UNUSED(childIgnored);
 
     int left = 0, right = 0, top = 0, bottom = 0;
-    readFrameExtents(dpy, active, &left, &right, &top, &bottom);
+    readFrameExtents(dpy, target, &left, &right, &top, &bottom);
 
     // 外框 = clientRoot − extents；宽高含左右上下边框。
     // XGetGeometry / Translate / FRAME_EXTENTS 均为 X11 原生像素。

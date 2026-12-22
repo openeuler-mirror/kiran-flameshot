@@ -19,7 +19,8 @@
 
 #include "singleapplication.h"
 #include "src/core/controller.h"
-#include "src/core/flameshotdbusadapter.h"
+#include "org_dharkael_flameshotadaptor.h"
+#include "src/core/flameshotdbusservice.h"
 #include "src/utils/pathinfo.h"
 #include "src/utils/systemnotification.h"
 
@@ -67,8 +68,11 @@ void installTranslations(SingleApplication &app, QTranslator &applicationTransla
 
 void registerDbusService(Controller *controller)
 {
-    new FlameshotDBusAdapter(controller);
-    KLOG_DEBUG() << "daemon: dbus adapter created";
+    // 服务实现与生成 adaptor 分离：adaptor 由接口 XML 生成，按方法名转发到
+    // FlameshotDBusService 的同名槽；registerObject 默认导出 adaptor。
+    auto *service = new FlameshotDBusService(controller);
+    new FlameshotDBusAdaptor(service);
+    KLOG_DEBUG() << "daemon: dbus service and generated adaptor created";
 
     QDBusConnection dbus = QDBusConnection::sessionBus();
     if (!dbus.isConnected()) {
@@ -76,7 +80,7 @@ void registerDbusService(Controller *controller)
         SystemNotification().sendMessage(
                     QObject::tr("Unable to connect via DBus"));
     }
-    if (!dbus.registerObject(QStringLiteral("/"), controller)) {
+    if (!dbus.registerObject(QStringLiteral("/"), service)) {
         KLOG_ERROR() << "daemon: failed to register dbus object at /";
     }
     if (!dbus.registerService(QStringLiteral("org.dharkael.Flameshot"))) {

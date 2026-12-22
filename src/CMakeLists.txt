@@ -22,10 +22,21 @@ qt5_add_dbus_interface(KFS_DBUS_PROXY_SRCS
     "${PROJECT_SOURCE_DIR}/dbus/org.dharkael.Flameshot.xml"
     org_dharkael_flameshot)
 
+# D-Bus 服务端适配器同样由接口 XML 生成：生成类按方法名把调用转发给
+# FlameshotDBusService 的同名槽，并自动中继同名信号。XML 因此是方法名、参数与
+# NoReply 语义的唯一来源，daemon 侧不再维护手写接口副本。
+qt5_add_dbus_adaptor(KFS_DBUS_ADAPTOR_SRCS
+    "${PROJECT_SOURCE_DIR}/dbus/org.dharkael.Flameshot.xml"
+    "src/core/flameshotdbusservice.h"
+    FlameshotDBusService
+    org_dharkael_flameshotadaptor
+    FlameshotDBusAdaptor)
+
 add_executable(kiran-flameshot
     ${KFS_APP_SOURCES}
     ${KFS_APP_MOC_HEADERS}
     ${KFS_DBUS_PROXY_SRCS}
+    ${KFS_DBUS_ADAPTOR_SRCS}
     ../graphics.qrc)
 
 target_include_directories(kiran-flameshot PRIVATE

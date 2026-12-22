@@ -198,10 +198,10 @@ void Controller::enableTrayIcon() {
     QAction *windowAction = new QAction(tr("Capture &Active Window"), this);
     connect(windowAction, &QAction::triggered, this, [this](){
         // 托盘图标位于面板上，点托盘会把 _NET_ACTIVE_WINDOW 交给面板(DOCK)；
-        // 抓取侧对这种不可截取的目标退化为整屏抓取，故无需等焦点还原。此处等待
+        // 抓取侧会沿窗口栈回退到最顶层普通窗口，故无需等焦点还原。此处等待
         // 是为了让菜单像素从合成结果里消失，取值大于 gui 的 400ms。
         doLater(600, this, [this](){
-            // 托盘为 GUI 入口：path 留空 → exportCapture 走 saveToGUI 弹另存为，
+            // 托盘为 GUI 入口：path 留空 → exportCapture 走 saveToFilesystemGUI 弹另存为，
             // 与 CLI/D-Bus window 的静默默认目录落盘按入口天然分离
             CaptureRequest req(CaptureRequest::WINDOW_MODE);
             req.addTask(CaptureRequest::FILESYSTEM_SAVE_TASK);
