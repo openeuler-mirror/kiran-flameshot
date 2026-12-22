@@ -31,7 +31,7 @@ class CaptureButton : public QPushButton {
 
 public:
     // Don't forget to add the new types to CaptureButton::iterableButtonTypes
-    // in the .cpp and the order value in the private array buttonTypeOrder
+    // in the .cpp; it also defines the button priority order.
     enum ButtonType {
         TYPE_PENCIL = 0,
         TYPE_DRAWER = 1,

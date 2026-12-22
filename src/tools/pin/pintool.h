@@ -24,7 +24,7 @@ class PinTool : public AbstractActionTool {
 public:
     explicit PinTool(QObject *parent = nullptr);
 
-    bool closeOnButtonPressed() const;
+    bool closeOnButtonPressed() const override;
 
     QIcon icon(const QColor &background, bool inEditor) const override;
     QString name() const override;
@@ -40,6 +40,7 @@ public slots:
     void pressed(const CaptureContext &context) override;
 
 private:
+    bool m_closeAfterThisPress = false;
     QRect m_geometry;
     QPixmap m_pixmap;
 };

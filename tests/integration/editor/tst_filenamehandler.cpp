@@ -32,17 +32,6 @@
 
 #include "src/utils/confighandler.h"
 
-// 测试只覆盖文件名与落盘路径，不链接工具栏按钮实现（该实现到 Pin 提交才拆出）。
-// ConfigHandler 只在 buttons 配置存在时才会调用这两个符号，本测试不触及，故提供占位。
-QVector<CaptureButton::ButtonType> CaptureButton::getIterableButtonTypes()
-{
-    return {};
-}
-
-int CaptureButton::getPriorityByButton(CaptureButton::ButtonType)
-{
-    return 0;
-}
 #include "src/utils/filenamehandler.h"
 #include "src/utils/screenshotsaver.h"
 

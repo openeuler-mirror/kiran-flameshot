@@ -16,20 +16,23 @@
 //     along with Flameshot.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "pintool.h"
+#include "src/tools/pin/pingeometry.h"
 #include "src/tools/pin/pinwidget.h"
 
 PinTool::PinTool(QObject *parent) : AbstractActionTool(parent) {
 
 }
 
-bool PinTool::closeOnButtonPressed() const {
-    return true;
+bool PinTool::closeOnButtonPressed() const
+{
+    return m_closeAfterThisPress;
 }
 
 QIcon PinTool::icon(const QColor &background, bool inEditor) const {
     Q_UNUSED(inEditor);
     return QIcon(iconPath(background) + "pin.svg");
 }
+
 QString PinTool::name() const {
     return tr("Pin Tool");
 }
@@ -58,11 +61,29 @@ CaptureTool* PinTool::copy(QObject *parent) {
     return new PinTool(parent);
 }
 
-void PinTool::pressed(const CaptureContext &context) {
-    emit requestAction(REQ_CAPTURE_DONE_OK);
-    m_geometry = context.selection;
-    m_geometry.setTopLeft(m_geometry.topLeft() + context.widgetOffset);
-    m_pixmap = context.selectedScreenshotArea();
-    emit requestAction(REQ_ADD_EXTERNAL_WIDGETS);
+void PinTool::pressed(const CaptureContext &context)
+{
+    // 失败早退时勿关截图窗
+    m_closeAfterThisPress = false;
 
+    if (context.selection.isEmpty()) {
+        return;
+    }
+
+    const QPixmap shot = context.screenshot.copy(context.selection);
+    if (shot.isNull()) {
+        return;
+    }
+
+    m_pixmap = shot;
+    m_geometry = pin::pinContentRect(
+        context.selection,
+        context.screenshot.devicePixelRatio(),
+        context.widgetOffset);
+
+    // 须在关窗前创建独立顶层 Pin（非 Capture 子控件，否则随截图窗销毁）
+    emit requestAction(REQ_ADD_EXTERNAL_WIDGETS);
+    // 成功后才允许关窗，并标 captureDone，避免析构成 captureFailed
+    m_closeAfterThisPress = true;
+    emit requestAction(REQ_CAPTURE_DONE_OK);
 }

@@ -60,7 +60,8 @@ QVector<CaptureButton::ButtonType> ConfigHandler::getButtons() {
 //                << CaptureButton::TYPE_OPEN_APP
 //                << CaptureButton::TYPE_PIN
                 << CaptureButton::TYPE_TEXT
-                << CaptureButton::TYPE_SAVEOPTION;
+                << CaptureButton::TYPE_SAVEOPTION
+                << CaptureButton::TYPE_PIN;
     }
 
     using bt = CaptureButton::ButtonType;

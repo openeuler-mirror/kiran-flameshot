@@ -130,12 +130,19 @@ add_executable(tst_filenamehandler
     ${PROJECT_SOURCE_DIR}/src/utils/screenshotsaver.cpp
     ${PROJECT_SOURCE_DIR}/src/utils/systemnotification.cpp
     ${PROJECT_SOURCE_DIR}/src/utils/systemnotification.h
-    ${PROJECT_SOURCE_DIR}/src/utils/confighandler.cpp)
+    ${PROJECT_SOURCE_DIR}/src/utils/confighandler.cpp
+    ${PROJECT_SOURCE_DIR}/src/widgets/capture/capturebuttonorder.cpp)
 target_include_directories(tst_filenamehandler PRIVATE ${PROJECT_SOURCE_DIR})
 target_link_libraries(tst_filenamehandler PRIVATE Qt5::Test Qt5::Widgets Qt5::DBus)
 add_test(NAME integration.editor.filenamehandler COMMAND tst_filenamehandler)
 set_tests_properties(integration.editor.filenamehandler PROPERTIES
     ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=;HOME=${_kfs_filename_env}/home;XDG_CONFIG_HOME=${_kfs_filename_env}/config;XDG_DATA_HOME=${_kfs_filename_env}/data;XDG_CACHE_HOME=${_kfs_filename_env}/cache")
+
+# Pin 几何与缩放下限纯函数（header-only，不依赖 QPA）。
+add_executable(tst_pingeometry integration/editor/tst_pingeometry.cpp)
+target_include_directories(tst_pingeometry PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tst_pingeometry PRIVATE Qt5::Test Qt5::Gui)
+add_test(NAME integration.editor.pingeometry COMMAND tst_pingeometry)
 
 # ZoomMagnifier。纯几何部分直接断言；绘制部分把真实控件渲染到
 # QImage，而控件在构造期取整屏快照，因此与编辑器基线一样需要 Xvfb。
@@ -150,3 +157,91 @@ add_test(NAME integration.editor.zoommagnifier
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/integration/editor/run-legacy-editor.sh
             $<TARGET_FILE:tst_zoommagnifier>)
 set_tests_properties(integration.editor.zoommagnifier PROPERTIES SKIP_RETURN_CODE 77)
+
+# Pin 按钮表与默认配置（不链接 ToolFactory）。
+set(_kfs_pinbuttons_env "${CMAKE_CURRENT_BINARY_DIR}/pinbuttons-env")
+file(MAKE_DIRECTORY
+    "${_kfs_pinbuttons_env}/home"
+    "${_kfs_pinbuttons_env}/config"
+    "${_kfs_pinbuttons_env}/data"
+    "${_kfs_pinbuttons_env}/cache")
+add_executable(tst_pinbuttons
+    integration/editor/tst_pinbuttons.cpp
+    ${PROJECT_SOURCE_DIR}/src/utils/confighandler.cpp
+    ${PROJECT_SOURCE_DIR}/src/widgets/capture/capturebuttonorder.cpp)
+target_include_directories(tst_pinbuttons PRIVATE ${PROJECT_SOURCE_DIR})
+target_link_libraries(tst_pinbuttons PRIVATE Qt5::Test Qt5::Widgets)
+add_test(NAME integration.editor.pinbuttons COMMAND tst_pinbuttons)
+set_tests_properties(integration.editor.pinbuttons PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HOME=${_kfs_pinbuttons_env}/home;XDG_CONFIG_HOME=${_kfs_pinbuttons_env}/config;XDG_DATA_HOME=${_kfs_pinbuttons_env}/data;XDG_CACHE_HOME=${_kfs_pinbuttons_env}/cache")
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/integration/cmake/kfs-pin-toolfactory-sources.cmake)
+set(_kfs_pinbuttonlistview_env "${CMAKE_CURRENT_BINARY_DIR}/pinbuttonlistview-env")
+file(MAKE_DIRECTORY
+    "${_kfs_pinbuttonlistview_env}/home"
+    "${_kfs_pinbuttonlistview_env}/config"
+    "${_kfs_pinbuttonlistview_env}/data"
+    "${_kfs_pinbuttonlistview_env}/cache")
+add_executable(tst_pinbuttonlistview
+    integration/editor/tst_pinbuttonlistview.cpp
+    ${KFS_PIN_TOOLFACTORY_SOURCES}
+    ${KFS_PIN_TOOLFACTORY_MOC_HEADERS})
+target_include_directories(tst_pinbuttonlistview PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_definitions(tst_pinbuttonlistview PRIVATE ${KFS_PIN_TOOLFACTORY_DEFS})
+target_link_libraries(tst_pinbuttonlistview PRIVATE ${KFS_PIN_TOOLFACTORY_LIBS})
+add_test(NAME integration.editor.pinbuttonlistview COMMAND tst_pinbuttonlistview)
+set_tests_properties(integration.editor.pinbuttonlistview PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HOME=${_kfs_pinbuttonlistview_env}/home;XDG_CONFIG_HOME=${_kfs_pinbuttonlistview_env}/config;XDG_DATA_HOME=${_kfs_pinbuttonlistview_env}/data;XDG_CACHE_HOME=${_kfs_pinbuttonlistview_env}/cache")
+
+# 截图工具栏宽度与边缘定位：默认 13 个、全选 14 个按钮都不重叠、不越界。
+set(_kfs_capturetoolbar_env "${CMAKE_CURRENT_BINARY_DIR}/capturetoolbar-env")
+file(MAKE_DIRECTORY
+    "${_kfs_capturetoolbar_env}/home"
+    "${_kfs_capturetoolbar_env}/config"
+    "${_kfs_capturetoolbar_env}/data"
+    "${_kfs_capturetoolbar_env}/cache")
+add_executable(tst_capturetoolbar
+    integration/editor/tst_capturetoolbar.cpp
+    ${KFS_PIN_TOOLFACTORY_SOURCES}
+    ${KFS_PIN_TOOLFACTORY_MOC_HEADERS})
+target_include_directories(tst_capturetoolbar PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_definitions(tst_capturetoolbar PRIVATE ${KFS_PIN_TOOLFACTORY_DEFS})
+target_link_libraries(tst_capturetoolbar PRIVATE ${KFS_PIN_TOOLFACTORY_LIBS})
+add_test(NAME integration.editor.capturetoolbar COMMAND tst_capturetoolbar)
+set_tests_properties(integration.editor.capturetoolbar PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HOME=${_kfs_capturetoolbar_env}/home;XDG_CONFIG_HOME=${_kfs_capturetoolbar_env}/config;XDG_DATA_HOME=${_kfs_capturetoolbar_env}/data;XDG_CACHE_HOME=${_kfs_capturetoolbar_env}/cache")
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/integration/cmake/kfs-pin-pintool-sources.cmake)
+set(_kfs_pintool_env "${CMAKE_CURRENT_BINARY_DIR}/pintool-env")
+file(MAKE_DIRECTORY
+    "${_kfs_pintool_env}/home"
+    "${_kfs_pintool_env}/config"
+    "${_kfs_pintool_env}/data"
+    "${_kfs_pintool_env}/cache")
+add_executable(tst_pintool
+    integration/editor/tst_pintool.cpp
+    ${KFS_PIN_PINTOOL_SOURCES}
+    ${KFS_PIN_PINTOOL_MOC_HEADERS})
+target_include_directories(tst_pintool PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_definitions(tst_pintool PRIVATE ${KFS_PIN_PINTOOL_DEFS})
+target_link_libraries(tst_pintool PRIVATE ${KFS_PIN_PINTOOL_LIBS})
+add_test(NAME integration.editor.pintool COMMAND tst_pintool)
+set_tests_properties(integration.editor.pintool PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;HOME=${_kfs_pintool_env}/home;XDG_CONFIG_HOME=${_kfs_pintool_env}/config;XDG_DATA_HOME=${_kfs_pintool_env}/data;XDG_CACHE_HOME=${_kfs_pintool_env}/cache")
+
+set(_kfs_pinwidget_env "${CMAKE_CURRENT_BINARY_DIR}/pinwidget-env")
+file(MAKE_DIRECTORY
+    "${_kfs_pinwidget_env}/home"
+    "${_kfs_pinwidget_env}/config"
+    "${_kfs_pinwidget_env}/data"
+    "${_kfs_pinwidget_env}/cache")
+add_executable(tst_pinwidget
+    integration/editor/tst_pinwidget.cpp
+    ${KFS_PIN_PINTOOL_SOURCES}
+    ${KFS_PIN_PINTOOL_MOC_HEADERS})
+target_include_directories(tst_pinwidget PRIVATE ${PROJECT_SOURCE_DIR})
+target_compile_definitions(tst_pinwidget PRIVATE ${KFS_PIN_PINTOOL_DEFS})
+target_link_libraries(tst_pinwidget PRIVATE ${KFS_PIN_PINTOOL_LIBS})
+add_test(NAME integration.editor.pinwidget COMMAND tst_pinwidget)
+set_tests_properties(integration.editor.pinwidget PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen;DBUS_SESSION_BUS_ADDRESS=;HOME=${_kfs_pinwidget_env}/home;XDG_CONFIG_HOME=${_kfs_pinwidget_env}/config;XDG_DATA_HOME=${_kfs_pinwidget_env}/data;XDG_CACHE_HOME=${_kfs_pinwidget_env}/cache")
