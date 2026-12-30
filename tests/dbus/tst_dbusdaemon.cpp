@@ -1,6 +1,7 @@
 // Copyright (C) 2026 KylinSec Co., Ltd.
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "dbustestenvironment.h"
+#include "isolatedx11display.h"
 
 #include <QCoreApplication>
 #include <QDBusConnectionInterface>
@@ -48,14 +49,14 @@ bool hasLog(const QByteArray &log, const QByteArray &method, const QByteArray &c
 }
 
 // 只确认虚拟显示中属于该 PID 的窗口处于 IsViewable，不判断焦点或真实桌面的窗口管理效果。
-bool visibleWindowForPid(quint32 pid)
+Window visibleWindowForPid(quint32 pid)
 {
     Display *display = XOpenDisplay(nullptr);
     if (!display)
-        return false;
+        return None;
     const Atom pidAtom = XInternAtom(display, "_NET_WM_PID", False);
     QList<Window> pending{DefaultRootWindow(display)};
-    bool found = false;
+    Window found = None;
     while (!pending.isEmpty() && !found) {
         const Window window = pending.takeLast();
         Atom type = 0;
@@ -66,9 +67,10 @@ bool visibleWindowForPid(quint32 pid)
                                &count, &remaining, &data) == Success &&
             type == XA_CARDINAL && format == 32 && count == 1) {
             XWindowAttributes attributes;
-            found = *reinterpret_cast<unsigned long *>(data) == pid &&
-                    XGetWindowAttributes(display, window, &attributes) &&
-                    attributes.map_state == IsViewable;
+            if (*reinterpret_cast<unsigned long *>(data) == pid &&
+                XGetWindowAttributes(display, window, &attributes) &&
+                attributes.map_state == IsViewable)
+                found = window;
         }
         if (data)
             XFree(data);
@@ -96,10 +98,13 @@ class TestDBusDaemon : public QObject
     void test_tray_configuration();
     void test_open_config();
     void test_terminate_and_restart();
+    void test_service_name_conflict();
     void test_interface_contract();
     void test_capture_taken_raw();
+    void test_window_fallback();
     void test_capture_failed_signal();
     void test_activation_exec_failure();
+    void test_config_partial_failure();
     void test_slow_real_activation();
     void test_bus_activation_timeout();
     void test_client_reply_timeout();
@@ -177,7 +182,9 @@ void TestDBusDaemon::test_cold_activation_autostart()
     QFile file(m_env->path("home/.config/autostart/Flameshot.desktop"));
     QVERIFY(file.open(QIODevice::ReadOnly));
     QVERIFY(file.readAll().contains("Exec=kiran-flameshot"));
-    QVERIFY(m_env->log().contains("resident call succeeded method=autostartEnabled"));
+    const QByteArray log = m_env->log();
+    QVERIFY(hasLog(log, "autostartEnabled", "succeeded"));
+    QVERIFY(!log.contains("method=openConfig"));
 }
 
 void TestDBusDaemon::test_warm_autostart_disable()
@@ -190,7 +197,7 @@ void TestDBusDaemon::test_warm_autostart_disable()
     QString error;
     QVERIFY2(m_env->verifyOwner(&error), qPrintable(error));
     QVERIFY(QFile::exists(m_env->path("home/.config/autostart/Flameshot.desktop")));
-    // CLI 在 D-Bus 错误时仍可能返回 0；配置变化与本次成功 reply 必须分别验证。
+    // 正常回复不保证自启动文件已更新，分别验证配置变化和本次回复。
     const int logOffset = m_env->log().size();
     const auto result = m_env->runCli({"config", "--autostart", "false"});
     QVERIFY(!result.timedOut);
@@ -275,6 +282,36 @@ void TestDBusDaemon::test_terminate_and_restart()
         QCOMPARE(daemon.exitStatus(), QProcess::NormalExit);
         QCOMPARE(daemon.exitCode(), 0);
     }
+}
+
+void TestDBusDaemon::test_service_name_conflict()
+{
+    if (dispatch(__func__))
+        return;
+    QVERIFY(startResident());
+    const quint32 pid = m_env->ownerPid();
+
+    // 换显示以通过单实例检查，仍使用 worker 的私有总线。
+    QTemporaryDir dir(m_env->path("second-XXXXXX"));
+    QVERIFY(dir.isValid());
+    KfsTest::IsolatedX11Display display(dir.path());
+    auto environment = QProcessEnvironment::systemEnvironment();
+    QString error;
+    QVERIFY2(display.start(&environment, &error), qPrintable(error));
+
+    QProcess second;
+    second.setProcessEnvironment(environment);
+    second.start(m_env->binary(), QStringList());
+    QVERIFY(second.waitForStarted());
+    QVERIFY(second.waitForFinished(5000));
+    QCOMPARE(second.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(second.exitCode(), 1);
+    QVERIFY(m_env->log().contains("failed to register dbus service"));
+
+    const int offset = m_env->log().size();
+    QCOMPARE(m_env->runCli({"config", "--trayicon", "false"}).exitCode, 0);
+    QVERIFY(hasLog(m_env->log().mid(offset), "trayIconEnabled", "succeeded"));
+    QCOMPARE(m_env->ownerPid(), pid);
 }
 
 void TestDBusDaemon::test_open_config()
@@ -363,14 +400,67 @@ void TestDBusDaemon::test_capture_taken_raw()
     QVERIFY(!QDir(m_env->path("home")).entryList({"*.png"}, QDir::Files).size());
 }
 
+void TestDBusDaemon::test_window_fallback()
+{
+    if (dispatch(__func__))
+        return;
+    QVERIFY(startResident());
+    const uint pid = m_env->ownerPid();
+    QCOMPARE(m_env->runCli({"config"}).exitCode, 0);
+    Window config = None;
+    QVERIFY(DbusTestEnvironment::waitUntil([&] {
+        config = visibleWindowForPid(pid);
+        return config != None;
+    }));
+
+    // 私有 Xvfb 没有窗口管理器，直接设置 EWMH 属性，用不同的窗口尺寸识别截图目标。
+    std::unique_ptr<Display, decltype(&XCloseDisplay)> connection(XOpenDisplay(nullptr), XCloseDisplay);
+    Display *dpy = connection.get();
+    QVERIFY(dpy);
+    const Window root = DefaultRootWindow(dpy);
+    const auto create = [=](int width) {
+        Window win = XCreateSimpleWindow(dpy, root, 0, 0, width, 80, 0, 0, 0);
+        XMapWindow(dpy, win);
+        return win;
+    };
+    const auto set = [=](Window win, const char *name, Atom type, unsigned long value) {
+        XChangeProperty(dpy, win, XInternAtom(dpy, name, False), type, 32, PropModeReplace,
+                        reinterpret_cast<unsigned char *>(&value), 1);
+    };
+    const Window local = create(120);
+    const Window other = create(160);
+    const Window stale = create(200);
+    XDestroyWindow(dpy, stale);
+    Window stack[] = {local, other, config, stale};
+    XChangeProperty(dpy, root, XInternAtom(dpy, "_NET_CLIENT_LIST_STACKING", False),
+                    XA_WINDOW, 32, PropModeReplace, reinterpret_cast<unsigned char *>(stack), 4);
+    set(root, "_NET_CURRENT_DESKTOP", XA_CARDINAL, 0);
+    set(other, "_NET_WM_DESKTOP", XA_CARDINAL, 1);
+    const auto capture = [&] {
+        XSync(dpy, False);
+        const auto result = m_env->runCli({"window", "--raw"});
+        return QImage::fromData(result.out, "PNG").size();
+    };
+    QCOMPARE(capture(), QSize(120, 80)); // 缺少桌面属性时仍可选
+    set(other, "_NET_WM_DESKTOP", XA_CARDINAL, 0);
+    QCOMPARE(capture(), QSize(160, 80)); // 当前工作区
+    set(other, "_NET_WM_DESKTOP", XA_CARDINAL, 0xffffffffUL);
+    QCOMPARE(capture(), QSize(160, 80)); // 所有工作区可见
+    set(root, "_NET_ACTIVE_WINDOW", XA_WINDOW, local);
+    QCOMPARE(capture(), QSize(120, 80)); // 合法激活窗口优先
+    QCOMPARE(m_env->ownerPid(), pid);
+}
+
 void TestDBusDaemon::test_capture_failed_signal()
 {
     if (dispatch(__func__))
         return;
     QVERIFY(startResident());
     CaptureObserver observer;
-    QSignalSpy failed(&observer, &CaptureObserver::failure);
-    QSignalSpy taken(&observer, &CaptureObserver::success);
+    QSignalSpy failed(&observer, SIGNAL(failure(uint)));
+    QSignalSpy taken(&observer, SIGNAL(success(uint,QByteArray)));
+    QVERIFY(failed.isValid());
+    QVERIFY(taken.isValid());
     auto bus = m_env->bus();
     // 先建立真实服务的信号订阅，再发出请求；以 uint 请求 ID 关联结果，不等待方法回复。
     QVERIFY(bus.connect("org.dharkael.Flameshot", "/", "org.dharkael.Flameshot", "captureFailed",
@@ -395,12 +485,39 @@ void TestDBusDaemon::test_activation_exec_failure()
     const auto result = m_env->runCli({"config", "--autostart", "true"});
     QVERIFY(!result.timedOut);
     QCOMPARE(result.exitStatus, QProcess::NormalExit);
-    QCOMPARE(result.exitCode, 0);
+    QCOMPARE(result.exitCode, 1);
     QVERIFY(result.out.isEmpty());
     QCOMPARE(m_env->ownerPid(), uint(0));
     QVERIFY(hasLog(m_env->log(), "autostartEnabled", "failed",
                    "org.freedesktop.DBus.Error.Spawn.ExecFailed"));
     QVERIFY(!hasLog(m_env->log(), "autostartEnabled", "succeeded"));
+}
+
+void TestDBusDaemon::test_config_partial_failure()
+{
+    if (dispatch(__func__, ActivationMode::MissingExecutable))
+        return;
+
+    // 没有可用的 daemon 时，纯本地选项仍可使用。
+    QCOMPARE(m_env->runCli({"config", "--showhelp", "true"}).exitCode, 0);
+    QSettings settings(m_env->path("config/Dharkael/kiran-flameshot.ini"), QSettings::IniFormat);
+    QCOMPARE(settings.value("showHelp").toBool(), true);
+
+    // 第一项失败后仍发送后续请求并应用本地配置。
+    const auto result = m_env->runCli({"config", "--autostart", "true", "--trayicon", "false",
+                                       "--showhelp", "false"});
+    QCOMPARE(result.exitStatus, QProcess::NormalExit);
+    QCOMPARE(result.exitCode, 1);
+    const QByteArray log = m_env->log();
+    QVERIFY(hasLog(log, "autostartEnabled", "failed"));
+    QVERIFY(hasLog(log, "trayIconEnabled", "failed"));
+    settings.sync();
+    QVERIFY(settings.contains("showHelp"));
+    QCOMPARE(settings.value("showHelp").toBool(), false);
+
+    QCOMPARE(m_env->runCli({"config", "--trayicon", "true"}).exitCode, 1);
+    QCOMPARE(m_env->runCli({"config"}).exitCode, 1);
+    QVERIFY(hasLog(m_env->log(), "openConfig", "failed"));
 }
 
 void TestDBusDaemon::test_slow_real_activation()
@@ -426,7 +543,7 @@ void TestDBusDaemon::test_bus_activation_timeout()
     const auto result = m_env->runCli({"config", "--autostart", "true"});
     QVERIFY(!result.timedOut);
     QCOMPARE(result.exitStatus, QProcess::NormalExit);
-    QCOMPARE(result.exitCode, 0);
+    QCOMPARE(result.exitCode, 1);
     QVERIFY(result.out.isEmpty());
     QVERIFY(
         hasLog(m_env->log(), "autostartEnabled", "failed", "org.freedesktop.DBus.Error.TimedOut"));
@@ -449,7 +566,7 @@ void TestDBusDaemon::test_client_reply_timeout()
     // 后续断言失败也由沙箱析构恢复暂停的真实 daemon。
     QVERIFY(!result.timedOut);
     QCOMPARE(result.exitStatus, QProcess::NormalExit);
-    QCOMPARE(result.exitCode, 0);
+    QCOMPARE(result.exitCode, 1);
     QVERIFY(result.out.isEmpty());
     const QByteArray log = m_env->log().mid(initialSize);
     QVERIFY(hasLog(log, "autostartEnabled", "not confirmed", "org.freedesktop.DBus.Error.NoReply"));

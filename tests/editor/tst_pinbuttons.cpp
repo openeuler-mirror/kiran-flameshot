@@ -36,6 +36,8 @@ private slots:
     void iterableContainsPinOnce();
     void pinPriorityBeforeSaveOption();
     void defaultButtonsIncludePinWhenUnset();
+    void migratesSavedButtonsOnce();
+    void keepsExistingPinOnMigration();
     void setAllTheButtonsIncludesPin();
     void unknownButtonFallsBackAfterKnownButtons();
 };
@@ -110,11 +112,48 @@ void TestPinButtons::defaultButtonsIncludePinWhenUnset()
     ConfigHandler().setDefaults();
     const auto buttons = ConfigHandler().getButtons();
     QVERIFY(buttons.contains(CaptureButton::TYPE_PIN));
+    QVERIFY(!QSettings().contains("buttons"));
+    QVERIFY(!QSettings().contains("pinButtonMigrated"));
+}
+
+void TestPinButtons::migratesSavedButtonsOnce()
+{
+    ConfigHandler().setDefaults();
+    // 直接写入旧版格式，避免新版 setButtons() 提前标记迁移。
+    QSettings settings;
+    const QList<int> legacy{CaptureButton::TYPE_PENCIL, CaptureButton::TYPE_SAVE};
+    settings.setValue("buttons", QVariant::fromValue(legacy));
+
+    const auto migrated = ConfigHandler().getButtons();
+    const QVector<CaptureButton::ButtonType> expected{
+        CaptureButton::TYPE_PENCIL, CaptureButton::TYPE_PIN, CaptureButton::TYPE_SAVE};
+    QCOMPARE(migrated, expected);
+    QVERIFY(settings.value("pinButtonMigrated").toBool());
+    QVERIFY(settings.value("buttons").value<QList<int> >().contains(CaptureButton::TYPE_PIN));
+    QCOMPARE(ConfigHandler().getButtons(), expected);
+
+    ConfigHandler().setButtons({CaptureButton::TYPE_PENCIL, CaptureButton::TYPE_SAVE});
+    QVERIFY(!ConfigHandler().getButtons().contains(CaptureButton::TYPE_PIN));
+
+    ConfigHandler().setDefaults();
+    QVERIFY(!settings.contains("pinButtonMigrated"));
+    QVERIFY(ConfigHandler().getButtons().contains(CaptureButton::TYPE_PIN));
+}
+
+void TestPinButtons::keepsExistingPinOnMigration()
+{
+    ConfigHandler().setDefaults();
+    QSettings settings;
+    settings.setValue("buttons", QVariant::fromValue(QList<int>{CaptureButton::TYPE_PIN}));
+    QCOMPARE(ConfigHandler().getButtons().count(CaptureButton::TYPE_PIN), 1);
+    QVERIFY(settings.value("pinButtonMigrated").toBool());
 }
 
 void TestPinButtons::setAllTheButtonsIncludesPin()
 {
+    ConfigHandler().setDefaults();
     ConfigHandler().setAllTheButtons();
+    QVERIFY(QSettings().value("pinButtonMigrated").toBool());
     const auto buttons = ConfigHandler().getButtons();
     const auto types = CaptureButton::getIterableButtonTypes();
     QVERIFY(buttons.contains(CaptureButton::TYPE_PIN));

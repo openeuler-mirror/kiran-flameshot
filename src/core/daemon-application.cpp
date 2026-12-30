@@ -23,10 +23,10 @@
 #include "org_dharkael_flameshotadaptor.h"
 #include "src/core/flameshotdbusservice.h"
 #include "src/utils/pathinfo.h"
-#include "src/utils/systemnotification.h"
 
 #include <QByteArray>
 #include <QDBusConnection>
+#include <QDBusError>
 #include <QLibraryInfo>
 #include <QTranslator>
 #include <qt5-log-i.h>
@@ -68,30 +68,33 @@ void installTranslations(SingleApplication &app, QTranslator &applicationTransla
     app.installTranslator(&qtTranslator);
 }
 
-void registerDbusService(Controller *controller)
+bool registerDbusService(Controller *controller)
 {
+    QDBusConnection dbus = QDBusConnection::sessionBus();
+    if (!dbus.isConnected()) {
+        KLOG_ERROR() << "daemon: session bus is not connected" << dbus.lastError().message();
+        return false;
+    }
+
     // 服务实现与生成 adaptor 分离：adaptor 由接口 XML 生成，按方法名转发到
     // FlameshotDBusService 的同名槽；registerObject 默认导出 adaptor。
     auto *service = new FlameshotDBusService(controller);
     new FlameshotDBusAdaptor(service);
     KLOG_DEBUG() << "daemon: dbus service and generated adaptor created";
 
-    QDBusConnection dbus = QDBusConnection::sessionBus();
-    if (!dbus.isConnected()) {
-        KLOG_WARNING() << "daemon: session bus is not connected";
-        SystemNotification().sendMessage(
-                    QObject::tr("Unable to connect via DBus"));
-    }
     if (!dbus.registerObject(QStringLiteral("/"), service)) {
-        KLOG_ERROR() << "daemon: failed to register dbus object at /";
+        KLOG_ERROR() << "daemon: failed to register dbus object at /"
+                     << dbus.lastError().message();
+        return false;
     }
     if (!dbus.registerService(QStringLiteral("org.dharkael.Flameshot"))) {
-        KLOG_ERROR() << "daemon: failed to register dbus service"
-                     << "org.dharkael.Flameshot";
-    } else {
-        KLOG_INFO() << "daemon: dbus service registered"
-                    << "org.dharkael.Flameshot";
+        const QString reason = dbus.lastError().message();
+        KLOG_ERROR() << "daemon: failed to register dbus service org.dharkael.Flameshot"
+                     << (reason.isEmpty() ? QStringLiteral("service name unavailable") : reason);
+        return false;
     }
+    KLOG_INFO() << "daemon: dbus service registered" << "org.dharkael.Flameshot";
+    return true;
 }
 
 }
@@ -123,7 +126,10 @@ int runDaemonApplication(int argc, char *argv[])
                  << app->applicationName() << app->organizationName();
 
     Controller *controller = Controller::getInstance();
-    registerDbusService(controller);
+    if (!registerDbusService(controller)) {
+        return 1;
+    }
+
     // 导出信号必须在 D-Bus 接口注册后连接，否则会阻塞到导出结束。
     controller->enableExports();
     KLOG_DEBUG() << "daemon: capture exports enabled, entering event loop";

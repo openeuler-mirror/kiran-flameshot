@@ -21,8 +21,7 @@ namespace filenameutils {
 
 namespace {
 
-// 展开缓冲按 UTF-8 4 字节/字符预留（280 内容字节 + NUL）：70 字符输入
-// （含中文）均可展开；展开结果仍超过缓冲上限时 strftime 返回 0，由调用方回退。
+constexpr int kMaxExpandedBytes = 280;
 
 // 展开单个模式；失败（缓冲不足、模式为空等）时返回空串。
 QString expandPattern(const QString &pattern, std::time_t now) {
@@ -30,13 +29,13 @@ QString expandPattern(const QString &pattern, std::time_t now) {
         return QString();
     }
 
-    const QByteArray utf8 = pattern.toLocal8Bit();
+    const QByteArray format = pattern.toLocal8Bit();
     std::tm local = {};
     localtime_r(&now, &local);
 
-    char buffer[kMaxPatternCharacters * 4 + 1] = {0};
+    char buffer[kMaxExpandedBytes + 1] = {0};
     const size_t written = std::strftime(buffer, sizeof(buffer),
-                                         utf8.constData(), &local);
+                                         format.constData(), &local);
     if (written == 0) {
         return QString();
     }
@@ -76,6 +75,7 @@ QString parseFilenamePattern(const QString &pattern, std::time_t now) {
 
     QString expanded = expandPattern(effective, now);
     if (expanded.isEmpty() && effective != defaultFilenamePattern()) {
+        qWarning("Filename pattern expansion failed (limit %d bytes), using default", kMaxExpandedBytes);
         expanded = expandPattern(defaultFilenamePattern(), now);
     }
     return sanitize(expanded);

@@ -91,7 +91,7 @@ void TestFileNameHandler::explicitDirectoryBuildsPath()
 
     const QString path = FileNameHandler().screenshotPath(dir.path(),
                                                           QStringLiteral("png"));
-    QCOMPARE(path, dir.filePath(QStringLiteral("shot.png")));
+    QCOMPARE(path, QDir(dir.path()).filePath(QStringLiteral("shot.png")));
 }
 
 void TestFileNameHandler::deduplicatesByRealExtension()
@@ -99,7 +99,7 @@ void TestFileNameHandler::deduplicatesByRealExtension()
     resetConfig(QStringLiteral("shot"));
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
-    QFile existing(dir.filePath(QStringLiteral("shot.jpg")));
+    QFile existing(QDir(dir.path()).filePath(QStringLiteral("shot.jpg")));
     QVERIFY(existing.open(QIODevice::WriteOnly));
     existing.close();
 

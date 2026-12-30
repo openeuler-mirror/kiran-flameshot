@@ -40,7 +40,7 @@ inline QByteArray displayInstanceUserData()
 // 避免测试自行复刻「实例身份包含 DISPLAY」的接线，导致 daemon 侧删掉该
 // 参数后测试仍然通过。
 //
-// 调用方负责在 exec() 期间持有返回对象。
+// 每个进程只调用一次，调用方负责在 exec() 期间持有返回对象。
 inline std::unique_ptr<SingleApplication> createSingleInstanceApplication(int &argc,
                                                                          char *argv[])
 {
@@ -52,7 +52,8 @@ inline std::unique_ptr<SingleApplication> createSingleInstanceApplication(int &a
                               /*timeout=*/100,
                               displayInstanceUserData()));
 
-    // 信号可能落在任意线程。处理函数只唤醒主循环，Qt 对象由正常退出路径销毁。
+    // 信号可能落在任意线程。提前创建非阻塞 eventfd，处理函数只用异步信号安全的
+    // write() 通知主循环，保留被中断线程的 errno，不在处理函数中调用 Qt。
     // fd 与信号处理函数同进程寿命，避免退出期间写入已关闭或复用的描述符。
     static const int quitFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (quitFd < 0) {
@@ -61,6 +62,7 @@ inline std::unique_ptr<SingleApplication> createSingleInstanceApplication(int &a
     }
     auto *notifier = new QSocketNotifier(quitFd, QSocketNotifier::Read, app.get());
     QObject::connect(notifier, &QSocketNotifier::activated, app.get(), [notifier] {
+        // 只请求一次正常退出。后续信号不打断单实例清理，若清理卡住需从外部强制终止。
         notifier->setEnabled(false);
         QCoreApplication::quit();
     });

@@ -102,6 +102,7 @@ kfs_add_test_executable(TARGET tst_zoommagnifier
     LIBRARIES Qt5::Widgets kfs-test-common)
 kfs_add_qtest(TARGET tst_zoommagnifier
     TEST_NAME integration.editor.zoommagnifier
+    ENVIRONMENT XDG_SESSION_TYPE=wayland WAYLAND_DISPLAY=wayland-1 QT_SCALE_FACTOR=2
     SKIP_RETURN_CODE 77)
 
 # Pin 按钮表与默认配置（不链接 ToolFactory）。

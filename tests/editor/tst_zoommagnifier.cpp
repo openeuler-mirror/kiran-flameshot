@@ -26,6 +26,7 @@
 #include <QDir>
 #include <QFile>
 #include <QImage>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <cstdio>
@@ -72,7 +73,7 @@ bool prepareAuthCallProbe(const KfsTest::TestEnvironment &fixture,
     environment->insert(
         QStringLiteral("PATH"),
         fixture.path(QStringLiteral("bin")) +
-            (currentPath.isEmpty() ? QString() : QDir::listSeparator() + currentPath));
+            (currentPath.isEmpty() ? QString() : QLatin1Char(':') + currentPath));
     // QProcess 解析不带路径的命令时使用父进程 PATH，因此在启动显示前同步。
     qputenv("PATH", environment->value(QStringLiteral("PATH")).toLocal8Bit());
     return true;
@@ -127,6 +128,10 @@ void TestZoomMagnifier::initTestCase()
     if (QApplication::primaryScreen() == 0) {
         QSKIP("没有可用的屏幕。");
     }
+    // Xvfb 应与宿主的 Wayland 会话和 Qt 缩放设置隔离。
+    QCOMPARE(qgetenv("XDG_SESSION_TYPE"), QByteArray("x11"));
+    QVERIFY(qgetenv("WAYLAND_DISPLAY").isNull());
+    QCOMPARE(QApplication::primaryScreen()->devicePixelRatio(), qreal(1));
 }
 
 void TestZoomMagnifier::centerKeepsFullSource()
@@ -313,7 +318,9 @@ int main(int argc, char *argv[])
     int result;
     {
         TestZoomMagnifier test;
+#ifdef QTEST_SET_MAIN_SOURCE_PATH
         QTEST_SET_MAIN_SOURCE_PATH
+#endif
         result = QTest::qExec(&test, argc, argv);
     }
     cleanupX11Test();

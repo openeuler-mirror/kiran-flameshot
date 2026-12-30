@@ -31,6 +31,7 @@
 #include <QDir>
 #include <QPainter>
 #include <QVector>
+#include <QWidget>
 #include <QX11Info>
 #include <qt5-log-i.h>
 // X11 头文件放在 Qt 头文件之后，避免 Xlib 宏（None/Bool/Status 等）污染 Qt 头
@@ -66,24 +67,24 @@ bool getWindowProperty(Display *dpy, Window win, Atom prop, Atom reqType,
     return true;
 }
 
-Window readNetActiveWindow(Display *dpy, Window root)
+// Xlib 将 format=32 的属性按 long 数组返回。
+quint32 readWindowValue(Display *dpy, Window win, const char *name, Atom type, quint32 fallback)
 {
-    // 要求 type=WINDOW、format=32、id≠0
-    Atom atom = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", True);
+    const Atom atom = XInternAtom(dpy, name, True);
     if (atom == None) {
-        return None;
+        return fallback;
     }
     Atom actualType = None;
     int actualFormat = 0;
     unsigned long nItems = 0;
     unsigned char *data = nullptr;
-    if (!getWindowProperty(dpy, root, atom, XA_WINDOW, 32, 1,
+    if (!getWindowProperty(dpy, win, atom, type, 32, 1,
                            &actualType, &actualFormat, &nItems, &data)) {
-        return None;
+        return fallback;
     }
-    Window active = *reinterpret_cast<Window *>(data);
+    const quint32 value = *reinterpret_cast<unsigned long *>(data);
     XFree(data);
-    return active;
+    return value;
 }
 
 // _NET_CLIENT_LIST_STACKING：EWMH 定义为自底向上的窗口栈。
@@ -381,26 +382,37 @@ QPixmap ScreenGrabber::grabActiveWindow(bool &ok, bool includeCursor) {
     }
 
     Window root = static_cast<Window>(QX11Info::appRootWindow());
-    const Window active = readNetActiveWindow(dpy, root);
-    // 激活窗口优先；它不可截取时（托盘菜单/面板抢焦点、桌面、DOCK、隐藏或
-    // 不可见），沿窗口栈自顶向下再找一次，仍找不到才抓整屏。
-    const QVector<Window> stacking = readClientListStacking(dpy, root);
-    const Window target = windowselection::pickCaptureWindow<Window>(
-                active, stacking, [dpy](Window win) {
-                    return isValidCaptureTarget(dpy, win);
+    const Window active = readWindowValue(dpy, root, "_NET_ACTIVE_WINDOW", XA_WINDOW, None);
+    Window target = active;
+    if (!isValidCaptureTarget(dpy, active)) {
+        // 仅回退时排除自身贴图和配置窗。WM 未提供工作区属性时仍按可见性选择。
+        constexpr quint32 allDesktops = 0xffffffffU;
+        const quint32 current = readWindowValue(dpy, root, "_NET_CURRENT_DESKTOP",
+                                                 XA_CARDINAL, allDesktops);
+        target = windowselection::pickFallbackWindow(readClientListStacking(dpy, root),
+                [dpy, current](Window win) {
+                    if (QWidget::find(win) || !isValidCaptureTarget(dpy, win)) {
+                        return false;
+                    }
+                    if (current == allDesktops) {
+                        return true;
+                    }
+                    const quint32 desktop = readWindowValue(dpy, win, "_NET_WM_DESKTOP",
+                                                             XA_CARDINAL, allDesktops);
+                    return desktop == allDesktops || desktop == current;
                 });
+    }
 
     if (target == None) {
         KLOG_WARNING() << "screengrabber: no capturable window"
                        << "active=" << QString::number(active, 16)
-                       << "stacking=" << stacking.size()
                        << "fallback=entire desktop";
         SystemNotification().sendMessage(
                     tr("No active window, capturing the entire desktop"));
         return grabEntireDesktop(ok, includeCursor);
     }
     if (target != active) {
-        KLOG_INFO() << "screengrabber: active window not capturable"
+        KLOG_DEBUG() << "screengrabber: active window not capturable"
                     << "active=" << QString::number(active, 16)
                     << "using topmost window=" << QString::number(target, 16);
     }

@@ -149,9 +149,14 @@ void TestPinWidget::wheel(PinWidget *pin, QPoint angleDelta, int times)
     const QPoint local(pin->width() / 2, pin->height() / 2);
     const QPoint global = pin->mapToGlobal(local);
     for (int i = 0; i < times; ++i) {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 12, 0)
         QWheelEvent ev(local, global, QPoint(), angleDelta,
                        Qt::NoButton, Qt::NoModifier,
                        Qt::NoScrollPhase, false);
+#else
+        QWheelEvent ev(local, global, QPoint(), angleDelta,
+                       angleDelta.y(), Qt::Vertical, Qt::NoButton, Qt::NoModifier);
+#endif
         QApplication::sendEvent(pin, &ev);
     }
 }
@@ -190,7 +195,9 @@ void TestPinWidget::contextMenuProvidesCopySaveClose()
     QVERIFY(QTest::qWaitForWindowExposed(&pin));
 
     QStringList actionTexts;
-    QTimer::singleShot(10, [&actionTexts]() {
+    QTimer reader;
+    reader.setSingleShot(true);
+    connect(&reader, &QTimer::timeout, [&actionTexts]() {
         QMenu *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
         if (!menu) {
             return;
@@ -201,6 +208,7 @@ void TestPinWidget::contextMenuProvidesCopySaveClose()
         }
         menu->close();
     });
+    reader.start(10);
 
     QContextMenuEvent event(QContextMenuEvent::Mouse,
                             QPoint(10, 10),
@@ -354,11 +362,14 @@ void TestPinWidget::contextMenuClosesOnPopupClose()
     pin.show();
     QVERIFY(QTest::qWaitForWindowExposed(&pin));
 
-    QTimer::singleShot(50, []() {
+    QTimer closer;
+    closer.setSingleShot(true);
+    connect(&closer, &QTimer::timeout, []() {
         if (QWidget *popup = QApplication::activePopupWidget()) {
             popup->close();
         }
     });
+    closer.start(50);
 
     QElapsedTimer timer;
     timer.start();

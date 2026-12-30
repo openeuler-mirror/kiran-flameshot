@@ -42,12 +42,20 @@ QString TestEnvironment::path(const QString &relative) const
 QProcessEnvironment TestEnvironment::processEnvironment() const
 {
     QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-    environment.remove("DBUS_SESSION_BUS_ADDRESS");
-    environment.remove("DBUS_SESSION_BUS_PID");
-    environment.remove("DISPLAY");
-    environment.remove("XAUTHORITY");
-    environment.remove("QT_QPA_PLATFORMTHEME");
-    environment.remove("SESSION_MANAGER");
+    for (const char *key : {
+             // 会话隔离
+             "DBUS_SESSION_BUS_ADDRESS", "DBUS_SESSION_BUS_PID",
+             "DISPLAY", "XAUTHORITY", "SESSION_MANAGER",
+             // 桌面环境
+             "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "XDG_CURRENT_DESKTOP",
+             "KDE_FULL_SESSION", "GNOME_DESKTOP_SESSION_ID", "DESKTOP_SESSION",
+             // Xvfb 使用原始像素尺寸，不继承宿主的 Qt 主题和缩放设置。
+             "QT_QPA_PLATFORMTHEME", "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS",
+             "QT_AUTO_SCREEN_SCALE_FACTOR", "QT_ENABLE_HIGHDPI_SCALING", "QT_DEVICE_PIXEL_RATIO"
+         }) {
+        environment.remove(key);
+    }
+    environment.insert("XDG_SESSION_TYPE", "x11");
 
     // 固定隔离进程树的诊断语言，不修改宿主会话。
     environment.insert("LC_ALL", "C");

@@ -58,7 +58,7 @@ const QString &daemonPath()
     return path;
 }
 
-// 与常驻实例的连接不可用时发出通知。既有行为：只通知，不改退出码。
+// 与常驻实例的连接不可用时发出通知，由调用方决定退出码。
 bool notifyIfDisconnected(const QDBusConnection &bus)
 {
     if (bus.isConnected()) {
@@ -277,7 +277,7 @@ int runConfig(const CliArguments &arguments)
     const bool help = parser.isSet(arguments.showHelpOption);
     const bool mainColor = parser.isSet(arguments.mainColorOption);
     const bool contrastColor = parser.isSet(arguments.contrastColorOption);
-    const bool someFlagSet = (filename || tray || help ||
+    const bool openConfig = !(autostart || filename || tray || help ||
                               mainColor || contrastColor);
     KLOG_INFO() << "cli: config request"
                 << "autostart=" << autostart
@@ -288,15 +288,31 @@ int runConfig(const CliArguments &arguments)
                 << "contrastcolor=" << contrastColor;
     ConfigHandler config;
 
-    if (autostart) {
+    // 用 &= 汇总回复，避免短路跳过后续配置请求。
+    bool success = true;
+    if (autostart || tray || openConfig) {
         QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
-            const bool enabled =
-                    parser.value(arguments.autostartOption) != QLatin1String("false");
+        if (!notifyIfDisconnected(sessionBus)) {
+            success = false;
+        } else {
             OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
             iface.setTimeout(DAEMON_CALL_TIMEOUT_MS);
-            waitForResidentReply(iface.autostartEnabled(enabled),
-                                QStringLiteral("autostartEnabled"));
+            if (openConfig) {
+                KLOG_INFO() << "cli: open config window on the resident instance";
+                success &= waitForResidentReply(iface.openConfig(), QStringLiteral("openConfig"));
+            }
+            if (autostart) {
+                const bool enabled =
+                        parser.value(arguments.autostartOption) != QLatin1String("false");
+                success &= waitForResidentReply(iface.autostartEnabled(enabled),
+                                                QStringLiteral("autostartEnabled"));
+            }
+            if (tray) {
+                const bool enabled =
+                        parser.value(arguments.trayOption) != QLatin1String("false");
+                success &= waitForResidentReply(iface.trayIconEnabled(enabled),
+                                                QStringLiteral("trayIconEnabled"));
+            }
         }
     }
 
@@ -309,18 +325,6 @@ int runConfig(const CliArguments &arguments)
                 << QStringLiteral("The new pattern is '%1'\n"
                                   "Parsed pattern example: %2\n").arg(newFilename)
                    .arg(fh.parsedPattern());
-    }
-
-    if (tray) {
-        QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
-            const bool enabled =
-                    parser.value(arguments.trayOption) != QLatin1String("false");
-            OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
-            iface.setTimeout(DAEMON_CALL_TIMEOUT_MS);
-            waitForResidentReply(iface.trayIconEnabled(enabled),
-                                QStringLiteral("trayIconEnabled"));
-        }
     }
 
     if (help) {
@@ -347,18 +351,7 @@ int runConfig(const CliArguments &arguments)
         KLOG_INFO() << "cli: contrast color updated to" << colorCode;
     }
 
-    // Open gui when no options
-    if (!someFlagSet) {
-        KLOG_INFO() << "cli: open config window on the resident instance";
-        QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
-            OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
-            iface.setTimeout(DAEMON_CALL_TIMEOUT_MS);
-            waitForResidentReply(iface.openConfig(), QStringLiteral("openConfig"));
-        }
-    }
-
-    return 0;
+    return success ? 0 : 1;
 }
 
 // 日志用的子命令名；仅用于输出，不参与任何逻辑判断。

@@ -121,7 +121,7 @@ void TestSingleApplication::distinctApplicationIdUserDataStartsTwoPrimaries()
 {
     WorkerProcess::applicationName =
             QStringLiteral("kfs-singleapplication-test-%1")
-                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+                    .arg(QUuid::createUuid().toString());
 
     WorkerProcess first(QByteArrayLiteral(":100"));
     WorkerProcess second(QByteArrayLiteral(":101"));
@@ -158,7 +158,7 @@ void TestSingleApplication::emptyDisplayKeepsSingleInstanceIdentity()
     // 这是改造前的行为，用回归用例固定住，避免“按 DISPLAY 隔离”改变空值语义。
     WorkerProcess::applicationName =
             QStringLiteral("kfs-singleapplication-test-%1")
-                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+                    .arg(QUuid::createUuid().toString());
 
     WorkerProcess first(QByteArrayLiteral(":0"), /*hasDisplay=*/false);
     first.start();
@@ -179,7 +179,7 @@ void TestSingleApplication::killedPrimaryIsReplaced()
 {
     WorkerProcess::applicationName =
             QStringLiteral("kfs-singleapplication-crash-%1")
-                    .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+                    .arg(QUuid::createUuid().toString());
 
     WorkerProcess first(QByteArrayLiteral(":100"));
     first.start();
@@ -201,7 +201,7 @@ void TestSingleApplication::killedPrimaryIsReplaced()
 int runWorkerApplication(int argc, char *argv[])
 {
     QCoreApplication::setApplicationName(
-                qEnvironmentVariable(applicationNameKey));
+                QString::fromLocal8Bit(qgetenv(applicationNameKey)));
     QCoreApplication::setApplicationVersion(QStringLiteral("test"));
 
     auto app = kfs::createSingleInstanceApplication(argc, argv);

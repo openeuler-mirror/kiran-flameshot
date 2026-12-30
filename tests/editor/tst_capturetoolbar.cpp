@@ -33,7 +33,7 @@
 
 namespace {
 
-const QSize kScreen(1920, 1080);
+const QRect kScreen(0, 0, 1920, 1080);
 
 // 用真实 CaptureButton 按 CaptureWidget::updateButtons() 的同一套接口搭按钮行。
 void buildToolbar(QWidget *bar, const QVector<CaptureButton::ButtonType> &types,
@@ -137,6 +137,10 @@ private slots:
     void rightEdgeSelectionStaysOnScreen();
     void leftEdgeSelectionAlignsWithSelection();
     void centeredSelectionCentersToolbar();
+    void narrowScreenPosition_data();
+    void narrowScreenPosition();
+    void toolbarPosition_data();
+    void toolbarPosition();
 };
 
 void TestCaptureToolbar::initTestCase()
@@ -199,7 +203,9 @@ void TestCaptureToolbar::fewerButtonsKeepMinimumWidth()
 {
     ConfigHandler().setDefaults();
     auto types = ConfigHandler().getButtons();
-    types.removeAll(CaptureButton::TYPE_PIN);
+    const int pinIndex = types.indexOf(CaptureButton::TYPE_PIN);
+    QVERIFY(pinIndex >= 0);
+    types.removeAt(pinIndex);
     ConfigHandler().setButtons(types);
 
     const auto configured = ConfigHandler().getButtons();
@@ -224,8 +230,8 @@ void TestCaptureToolbar::rightEdgeSelectionStaysOnScreen()
     QVERIFY(defaultWidth > CaptureToolbarLayout::kMinimumWidth);
 
     const QRect defaultSelection(kScreen.width() - 100, 100, 100, 80);
-    const int defaultX = CaptureToolbarLayout::horizontalPosition(
-        defaultSelection, defaultWidth, kScreen.width());
+    const int defaultX = CaptureToolbarLayout::position(
+        defaultSelection, defaultWidth, kScreen).x();
     QCOMPARE(defaultX, kScreen.width() - defaultWidth);
     QCOMPARE(defaultX + defaultWidth, kScreen.width());
 
@@ -234,8 +240,8 @@ void TestCaptureToolbar::rightEdgeSelectionStaysOnScreen()
     QVERIFY(allWidth > defaultWidth);
 
     const QRect allSelection(kScreen.width() - 120, 100, 120, 80);
-    const int allX = CaptureToolbarLayout::horizontalPosition(
-        allSelection, allWidth, kScreen.width());
+    const int allX = CaptureToolbarLayout::position(
+        allSelection, allWidth, kScreen).x();
     QCOMPARE(allX, kScreen.width() - allWidth);
     QCOMPARE(allX + allWidth, kScreen.width());
 }
@@ -248,8 +254,8 @@ void TestCaptureToolbar::leftEdgeSelectionAlignsWithSelection()
     QVERIFY(width > CaptureToolbarLayout::kMinimumWidth);
 
     const QRect selection(10, 100, 80, 60);
-    const int x = CaptureToolbarLayout::horizontalPosition(
-        selection, width, kScreen.width());
+    const int x = CaptureToolbarLayout::position(
+        selection, width, kScreen).x();
     QCOMPARE(x, selection.x());
     QVERIFY(x + width <= kScreen.width());
 }
@@ -262,11 +268,69 @@ void TestCaptureToolbar::centeredSelectionCentersToolbar()
     QVERIFY(width > CaptureToolbarLayout::kMinimumWidth);
 
     const QRect selection(900, 100, 40, 40);
-    const int x = CaptureToolbarLayout::horizontalPosition(
-        selection, width, kScreen.width());
+    const int x = CaptureToolbarLayout::position(
+        selection, width, kScreen).x();
     QCOMPARE(x, selection.x() + selection.width() / 2 - width / 2);
     QVERIFY(x >= 0);
     QVERIFY(x + width <= kScreen.width());
+}
+
+void TestCaptureToolbar::narrowScreenPosition_data()
+{
+    QTest::addColumn<int>("screenWidth");
+    QTest::addColumn<int>("toolbarWidth");
+    QTest::addColumn<int>("selectionX");
+    QTest::addColumn<int>("expectedX");
+
+    QTest::newRow("left-overflow") << 800 << 556 << 512 << 0;
+    QTest::newRow("right-overflow") << 800 << 556 << 268 << 244;
+    QTest::newRow("odd-width") << 800 << 595 << 287 << 205;
+    QTest::newRow("screen-wide") << 556 << 556 << 100 << 0;
+    QTest::newRow("wider-than-screen") << 500 << 556 << 100 << 0;
+}
+
+void TestCaptureToolbar::narrowScreenPosition()
+{
+    QFETCH(int, screenWidth);
+    QFETCH(int, toolbarWidth);
+    QFETCH(int, selectionX);
+    QFETCH(int, expectedX);
+
+    const QRect selection(selectionX, 100, 20, 20);
+    QCOMPARE(CaptureToolbarLayout::position(selection, toolbarWidth,
+                                             QRect(0, 0, screenWidth, 600)).x(),
+             expectedX);
+}
+
+void TestCaptureToolbar::toolbarPosition_data()
+{
+    QTest::addColumn<QRect>("screen");
+    QTest::addColumn<QRect>("selection");
+    QTest::addColumn<QPoint>("expected");
+
+    const QRect right(1024, 0, 1024, 768);
+    QTest::newRow("secondary-center") << right << QRect(1250, 200, 600, 100) << QPoint(1272, 302);
+    QTest::newRow("secondary-left") << right << QRect(1040, 200, 61, 100) << QPoint(1040, 302);
+    QTest::newRow("secondary-right") << right << QRect(1800, 200, 51, 100) << QPoint(1295, 302);
+    QTest::newRow("span-right") << right << QRect(850, 200, 500, 100) << QPoint(1024, 302);
+    QTest::newRow("span-left") << QRect(0, 0, 1024, 768) << QRect(700, 200, 500, 100)
+                               << QPoint(468, 302);
+    QTest::newRow("negative-origin") << QRect(-1024, -200, 1024, 768)
+                                     << QRect(-800, 0, 600, 100) << QPoint(-778, 102);
+    const QRect lower(0, 768, 1024, 768);
+    QTest::newRow("lower-below") << lower << QRect(400, 800, 100, 100) << QPoint(172, 902);
+    QTest::newRow("lower-above") << lower << QRect(400, 1300, 100, 200) << QPoint(172, 1265);
+    QTest::newRow("lower-inside") << lower << QRect(400, 1260, 100, 240) << QPoint(172, 1465);
+    QTest::newRow("lower-right-above") << lower << QRect(900, 1260, 100, 240) << QPoint(444, 1225);
+    QTest::newRow("span-bottom") << right << QRect(1300, 500, 100, 400) << QPoint(1072, 738);
+}
+
+void TestCaptureToolbar::toolbarPosition()
+{
+    QFETCH(QRect, screen);
+    QFETCH(QRect, selection);
+    QFETCH(QPoint, expected);
+    QCOMPARE(CaptureToolbarLayout::position(selection, 556, screen), expected);
 }
 
 QTEST_MAIN(TestCaptureToolbar)

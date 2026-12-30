@@ -63,7 +63,8 @@ void TestPinTool::initTestCase()
 void TestPinTool::emptySelectionDoesNotClose()
 {
     PinTool tool;
-    QSignalSpy spy(&tool, &CaptureTool::requestAction);
+    QSignalSpy spy(&tool, SIGNAL(requestAction(CaptureTool::Request)));
+    QVERIFY(spy.isValid());
 
     CaptureContext empty;
     empty.selection = QRect();
@@ -75,7 +76,8 @@ void TestPinTool::emptySelectionDoesNotClose()
 void TestPinTool::validSelectionSignalsAndGeometry()
 {
     PinTool tool;
-    QSignalSpy spy(&tool, &CaptureTool::requestAction);
+    QSignalSpy spy(&tool, SIGNAL(requestAction(CaptureTool::Request)));
+    QVERIFY(spy.isValid());
 
     CaptureContext ok;
     ok.screenshot = QPixmap(200, 100);
@@ -107,7 +109,8 @@ void TestPinTool::validSelectionSignalsAndGeometry()
 void TestPinTool::hidpiSelectionMapsToLogicalGeometry()
 {
     PinTool tool;
-    QSignalSpy spy(&tool, &CaptureTool::requestAction);
+    QSignalSpy spy(&tool, SIGNAL(requestAction(CaptureTool::Request)));
+    QVERIFY(spy.isValid());
 
     CaptureContext ctx;
     ctx.screenshot = QPixmap(400, 200);

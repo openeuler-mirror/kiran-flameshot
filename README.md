@@ -89,6 +89,10 @@ A systray icon will be in your system's panel while Kiran-Flameshot is running.
 Do a right click on the tray icon and you'll see some menu items to open the configuration window and the information window.
 Check out the information window to see all the available shortcuts in the graphical capture mode.
 
+The default toolbar includes **Pin Tool**. When an older toolbar configuration is first loaded after an upgrade or import, Pin Tool is added once if missing, even if you previously turned it off. To hide it, clear **Pin Tool** under **Interface → Button Selection**. Your choice is saved for subsequent launches.
+
+To run independent instances on separate X11 displays, give each display its own D-Bus session bus. The daemon logs an error and exits with status 1 if it cannot connect to the bus, export its object, or register its service name. On a shared bus, CLI requests go to the owner of `org.dharkael.Flameshot`, even when the caller uses another display.
+
 ### CLI configuration
 
 You can use the graphical menu to configure Kiran-Flameshot, but alternatively you can use your terminal or scripts to do so.
@@ -110,6 +114,12 @@ You can use the graphical menu to configure Kiran-Flameshot, but alternatively y
     ```shell
     kiran-flameshot config -h
     ```
+
+Running `config` without options opens the configuration window. For valid `config` commands, the CLI exits with status 1 if the session bus is unavailable for a required request or if any request fails or receives no reply. This applies to opening the window, `--trayicon` and `--autostart`. Other options are still processed. Local options such as `--showhelp` work without a daemon.
+
+A timeout leaves the outcome unknown. A successful D-Bus reply does not guarantee that the settings were saved.
+
+The filename editor accepts up to 70 characters. If the expanded `strftime` pattern exceeds 280 bytes before sanitization, Kiran-Flameshot logs a warning and uses `%F_%H-%M` for that expansion. The saved pattern stays unchanged.
 
 ## Keyboard shortcuts
 

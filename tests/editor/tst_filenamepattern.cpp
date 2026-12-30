@@ -23,6 +23,7 @@
 
 #include "src/utils/filenamepattern.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -54,10 +55,8 @@ std::tm localFields(std::time_t t)
 // 期望值按本机时区从时间戳推出来，测试不绑定时区。
 QString expectedDefault(std::time_t t)
 {
-    const std::tm f = localFields(t);
-    return QString::asprintf("%04d-%02d-%02d_%02d-%02d",
-                             f.tm_year + 1900, f.tm_mon + 1, f.tm_mday,
-                             f.tm_hour, f.tm_min);
+    return QDateTime::fromMSecsSinceEpoch(qint64(t) * 1000)
+            .toString(QStringLiteral("yyyy-MM-dd_HH-mm"));
 }
 
 QString twoDigits(int value)
@@ -79,7 +78,7 @@ private slots:
     void replacesColonsWithDashes();
     void replacesSlashesWithFractionSlash();
     void acceptsSeventyAsciiAndCjkCharacters();
-    void fallsBackToDefaultWhenPatternTooLong();
+    void fallsBackWhenExpansionExceedsLimit();
 
     void appendsRequestedExtension();
     void usesPngWhenFormatMissing();
@@ -160,13 +159,16 @@ void TestFilenamePattern::acceptsSeventyAsciiAndCjkCharacters()
     QCOMPARE(filenameutils::parseFilenamePattern(yearPattern, now), expectedYears);
 }
 
-void TestFilenamePattern::fallsBackToDefaultWhenPatternTooLong()
+void TestFilenamePattern::fallsBackWhenExpansionExceedsLimit()
 {
-    // 展开结果超过内部缓冲，strftime 返回 0；此时应回退到默认模式，
-    // 而不是把空文件名交给保存流程。
     const std::time_t now = fixedTime();
-    const QString tooLong = QStringLiteral("%Y").repeated(100);
-    QCOMPARE(filenameutils::parseFilenamePattern(tooLong, now), expectedDefault(now));
+    // 35 个 %c 符合编辑器的 70 字符限制，展开后仍会超过字节上限。
+    for (const QString &pattern : {QStringLiteral("%c").repeated(35),
+                                   QStringLiteral("%Y").repeated(100)}) {
+        QTest::ignoreMessage(QtWarningMsg,
+                             "Filename pattern expansion failed (limit 280 bytes), using default");
+        QCOMPARE(filenameutils::parseFilenamePattern(pattern, now), expectedDefault(now));
+    }
 }
 
 void TestFilenamePattern::appendsRequestedExtension()
@@ -197,7 +199,7 @@ void TestFilenamePattern::usesPngWhenFormatContainsPath()
     const QString path = filenameutils::uniqueScreenshotPath(
                 dir.path(), QStringLiteral("shot"),
                 QStringLiteral("jpg/../../../outside.png"));
-    QCOMPARE(path, dir.filePath(QStringLiteral("shot.png")));
+    QCOMPARE(path, QDir(dir.path()).filePath(QStringLiteral("shot.png")));
 }
 
 void TestFilenamePattern::rejectsEmptyStem()
@@ -221,7 +223,7 @@ void TestFilenamePattern::deduplicatesByRealExtension()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
-    QFile existing(dir.filePath(QStringLiteral("shot.jpg")));
+    QFile existing(QDir(dir.path()).filePath(QStringLiteral("shot.jpg")));
     QVERIFY(existing.open(QIODevice::WriteOnly));
     existing.close();
 
@@ -237,7 +239,7 @@ void TestFilenamePattern::doesNotDeduplicateAgainstOtherFormat()
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
 
-    QFile existing(dir.filePath(QStringLiteral("shot.jpg")));
+    QFile existing(QDir(dir.path()).filePath(QStringLiteral("shot.jpg")));
     QVERIFY(existing.open(QIODevice::WriteOnly));
     existing.close();
 
@@ -253,7 +255,7 @@ void TestFilenamePattern::incrementsUntilFreeName()
 
     for (const QString &name : { QStringLiteral("shot.jpg"),
                                  QStringLiteral("shot_1.jpg") }) {
-        QFile existing(dir.filePath(name));
+        QFile existing(QDir(dir.path()).filePath(name));
         QVERIFY(existing.open(QIODevice::WriteOnly));
         existing.close();
     }

@@ -15,11 +15,11 @@
 
 #pragma once
 
-// 截图工具栏的按钮行布局与水平定位。
+// 截图工具栏的按钮行布局与定位。
 //
 // 工具栏按钮由用户配置决定，数量可变。布局宽度必须容纳全部按钮的最小尺寸，
 // 并保持在既有最小宽度之上，避免按钮重叠、被裁切或默认外观发生变化。
-// 水平定位需保证工具栏不越出屏幕，并在贴近屏幕边缘时与选区对齐。
+// 定位需保证工具栏不越出目标屏幕，并在贴近屏幕边缘时与选区对齐。
 // CaptureWidget 与回归测试共用本文件的实现。
 
 #include <QHBoxLayout>
@@ -68,23 +68,34 @@ inline int widthFor(const QLayout &layout)
     return qMax(kMinimumWidth, layout.minimumSize().width());
 }
 
-// 返回工具栏相对选区与屏幕的水平坐标：
-// 选区放得下工具栏且贴近屏幕左右边缘时与选区对齐，其余情况以选区中线居中。
-inline int horizontalPosition(const QRect &selection, int toolbarWidth, int screenWidth)
+// 选区和目标屏幕均为截图窗口坐标。跨屏选区仍按完整选区居中，再限制到目标屏。
+inline QPoint position(const QRect &selection, int toolbarWidth, const QRect &screen)
 {
     const int center = selection.x() + selection.width() / 2;
     const int leftHalf = toolbarWidth / 2;
     const int rightHalf = toolbarWidth - leftHalf;
-
+    const int screenEnd = screen.x() + screen.width();
+    int x = center - leftHalf;
+    int aboveLimit = 220;
     if (selection.width() <= toolbarWidth) {
-        if (center <= leftHalf) {
-            return selection.x();
-        }
-        if (center >= screenWidth - rightHalf) {
-            return selection.x() + selection.width() - toolbarWidth;
+        if (center <= screen.x() + leftHalf) {
+            x = selection.x();
+        } else if (center >= screenEnd - rightHalf) {
+            x = selection.x() + selection.width() - toolbarWidth;
+            aboveLimit = 265;  // 沿用右对齐时的选区高度阈值。
         }
     }
-    return center - leftHalf;
+
+    const int bottom = selection.y() + selection.height();
+    const int screenBottom = screen.y() + screen.height();
+    int y = bottom + 2;
+    if (bottom >= screenBottom - 100) {
+        y = (selection.height() <= aboveLimit ? selection.y() : bottom) - 35;
+    }
+
+    // 工具栏放不下时优先保留左上角。
+    return QPoint(qBound(screen.x(), x, qMax(screen.x(), screenEnd - toolbarWidth)),
+                  qBound(screen.y(), y, qMax(screen.y(), screenBottom - kHeight)));
 }
 
 }  // namespace CaptureToolbarLayout

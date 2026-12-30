@@ -118,8 +118,13 @@ void PinWidget::wheelEvent(QWheelEvent *e) {
     const qreal factor = delta > 0 ? pin::kPinScaleStep
                                    : (1.0 / pin::kPinScaleStep);
     const qreal newScale = pin::pinClampScale(m_scale * factor, m_contentSize);
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
     const QPointF local = e->position();
     const QPoint globalAnchor = e->globalPosition().toPoint();
+#else
+    const QPointF local = e->posF();
+    const QPoint globalAnchor = e->globalPosF().toPoint();
+#endif
     const qreal relX = width() > 0 ? local.x() / width() : 0.5;
     const qreal relY = height() > 0 ? local.y() / height() : 0.5;
 
@@ -188,8 +193,16 @@ void PinWidget::mouseMoveEvent(QMouseEvent *e) {
 }
 
 void PinWidget::setScaledPixmap(const QSize &logicalContentSize) {
-    QScreen *screen = windowHandle() ? windowHandle()->screen()
-                                     : QApplication::screenAt(frameGeometry().center());
+    QScreen *screen = windowHandle() ? windowHandle()->screen() : nullptr;
+    if (!screen) {
+        const QPoint center = frameGeometry().center();
+        for (QScreen *candidate : QApplication::screens()) {
+            if (candidate->geometry().contains(center)) {
+                screen = candidate;
+                break;
+            }
+        }
+    }
     const qreal dpr = screen ? screen->devicePixelRatio() : 1.0;
     QPixmap scaled = m_pixmap.scaled(logicalContentSize * dpr,
                                      Qt::KeepAspectRatio,

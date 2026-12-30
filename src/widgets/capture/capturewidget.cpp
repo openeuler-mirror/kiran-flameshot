@@ -725,40 +725,20 @@ void CaptureWidget::mouseReleaseEvent(QMouseEvent *e) {
         m_context.selection = extendedRect(&newGeometry);
         updateSizeIndicator();
 
-        const int barWidth = m_bar->width();
-        const int barLeftHalf = barWidth / 2;
-        const int barRightHalf = barWidth - barLeftHalf;
-        const QRect screenGeometry = m_context.desktop->screenGeometry();
-        const int barX = CaptureToolbarLayout::horizontalPosition(
-                    m_selection->geometry(), barWidth, screenGeometry.width());
-
-        if((m_selection->x() + m_selection->width()/2 <= barLeftHalf )&& (m_selection->width() <= barWidth))
-        {
-            if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100 )&& (m_selection->height() <= 220))
-                m_bar->move(barX, m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100 )&& (m_selection->height() > 220))
-                m_bar->move(barX, m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(barX, m_selection->y() + m_selection->height() + 2);
+        QRect bounds = rect();
+        if (m_context.fullscreen) {
+            // 选区和工具栏使用截图窗口坐标，桌面查询使用全局坐标。
+            const QPoint center = mapToGlobal(newGeometry.center());
+            QRect screen = m_context.desktop->screenGeometry(center);
+            // 错排屏幕之间可能有空隙，此时取松开鼠标所在屏。
+            if (!screen.contains(center)) {
+                screen = m_context.desktop->screenGeometry(e->globalPos());
+            }
+            screen.moveTopLeft(mapFromGlobal(screen.topLeft()));
+            bounds = screen.intersected(rect());
         }
-        else if((m_selection->x() + m_selection->width()/2 >= screenGeometry.width() - barRightHalf )&& (m_selection->width() <= barWidth))
-        {
-            if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100) && (m_selection->height() <= 265))
-                m_bar->move(barX, m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100 )&& (m_selection->height() > 265))
-                m_bar->move(barX, m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(barX, m_selection->y() + m_selection->height() + 2);
-        }
-        else
-        {
-            if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100) && (m_selection->height() <= 220))
-                m_bar->move(barX, m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= screenGeometry.height() - 100 )&& (m_selection->height() > 220))
-                m_bar->move(barX, m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(barX, m_selection->y() + m_selection->height() + 2);
-        }
+        m_bar->move(CaptureToolbarLayout::position(
+                    newGeometry, m_bar->width(), bounds.isEmpty() ? rect() : bounds));
 
         m_buttonHandler->updatePosition(newGeometry);
         m_buttonHandler->show();
@@ -1283,7 +1263,8 @@ void CaptureWidget::menuHide()
 
 void CaptureWidget::updateToolBar(QString toolName)
 {
-    if(m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100)
+    // 跟随工具栏实际摆放方向，避免用主屏高度重复判断。
+    if (m_bar->y() <= m_selection->geometry().bottom())
     {
         m_colorPicker->move(m_bar->x() + m_activeButton->geometry().x() - 18, m_bar->y() - m_colorPicker->height() - 9);
         m_formtip->move(m_bar->x(),m_bar->y() - 9);
