@@ -16,6 +16,7 @@
 //     along with Flameshot.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "controller.h"
+#include "src/tools/pin/pinwidget.h"
 #include "src/widgets/capture/capturewidget.h"
 #include "src/utils/confighandler.h"
 #include "src/widgets/infowindow.h"
@@ -117,6 +118,8 @@ void Controller::startVisualCapture(const uint id, const QString &forcedSavePath
                 this, &Controller::handleCaptureFailed);
         connect(m_captureWindow, &CaptureWidget::captureTaken,
                 this, &Controller::handleCaptureTaken);
+        connect(m_captureWindow, &CaptureWidget::externalWidgetCreated,
+                this, &Controller::handleExternalWidgetCreated);
 
         m_captureWindow->showFullScreen();
     } else {
@@ -198,10 +201,10 @@ void Controller::enableTrayIcon() {
     QAction *windowAction = new QAction(tr("Capture &Active Window"), this);
     connect(windowAction, &QAction::triggered, this, [this](){
         // 托盘图标位于面板上，点托盘会把 _NET_ACTIVE_WINDOW 交给面板(DOCK)；
-        // 抓取侧对这种不可截取的目标退化为整屏抓取，故无需等焦点还原。此处等待
+        // 抓取侧会沿窗口栈回退到最顶层普通窗口，故无需等焦点还原。此处等待
         // 是为了让菜单像素从合成结果里消失，取值大于 gui 的 400ms。
         doLater(600, this, [this](){
-            // 托盘为 GUI 入口：path 留空 → exportCapture 走 saveToGUI 弹另存为，
+            // 托盘为 GUI 入口：path 留空 → exportCapture 走 saveToFilesystemGUI 弹另存为，
             // 与 CLI/D-Bus window 的静默默认目录落盘按入口天然分离
             CaptureRequest req(CaptureRequest::WINDOW_MODE);
             req.addTask(CaptureRequest::FILESYSTEM_SAVE_TASK);
@@ -278,23 +281,43 @@ void Controller::updateConfigComponents() {
     }
 }
 
+void Controller::handleExternalWidgetCreated(QWidget *widget)
+{
+    if (!qobject_cast<PinWidget *>(widget) || m_closeAfterScreenshotDisabledByPin) {
+        return;
+    }
+
+    // Pin 创建在截图结束前同步到达，当前截图及后续截图都应保持 daemon 存活。
+    m_closeAfterScreenshotDisabledByPin = true;
+    KLOG_INFO() << "daemon: closeAfterScreenshot disabled for this process because a Pin was created";
+}
+
+// 「截图后退出」的唯一判定点：配置开启且本进程尚未创建过 Pin 时才退出。
+//
+// 语义边界（不写配置，重启后恢复配置行为）：
+// - 首次创建 Pin 后，本进程整个生命周期都不再因 closeAfterScreenshot 退出，
+//   即使之后所有 Pin 都已关闭，也不会回到「截图即退出」；
+// - 判定同时用于截图成功与失败路径，两条路径行为一致。
+void Controller::evaluateQuitAfterCapture()
+{
+    if (!m_closeAfterScreenshotDisabledByPin
+            && ConfigHandler().closeAfterScreenshotValue()) {
+        QApplication::quit();
+    }
+}
+
 void Controller::handleCaptureTaken(uint id, QPixmap p) {
     auto it = m_requestMap.find(id);
     if (it != m_requestMap.end()) {
         it.value().exportCapture(p);
         m_requestMap.erase(it);
     }
-    if (ConfigHandler().closeAfterScreenshotValue()) {
-        QApplication::quit();
-    }
+    evaluateQuitAfterCapture();
 }
 
 void Controller::handleCaptureFailed(uint id) {
     m_requestMap.remove(id);
-
-    if (ConfigHandler().closeAfterScreenshotValue()) {
-        QApplication::quit();
-    }
+    evaluateQuitAfterCapture();
 }
 
 void Controller::doLater(int msec, QObject *receiver, lambda func)

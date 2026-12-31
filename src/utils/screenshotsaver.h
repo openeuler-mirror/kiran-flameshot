@@ -28,7 +28,4 @@ public:
     bool saveToFilesystem(const QPixmap &capture, const QString &path, const QString &picture_format);
     bool saveToFilesystemGUI(const QPixmap &capture, const QString &picture_format);
 
-    bool saveTo(const QPixmap &capture, const QString &path);
-    bool saveToGUI(const QPixmap &capture);
-
 };

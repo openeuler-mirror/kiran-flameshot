@@ -15,7 +15,7 @@
 //     You should have received a copy of the GNU General Public License
 //     along with Flameshot.  If not, see <http://www.gnu.org/licenses/>.
 
-#include "flameshotdbusadapter.h"
+#include "flameshotdbusservice.h"
 #include "src/utils/confighandler.h"
 #include "src/utils/filenamehandler.h"
 #include "src/utils/screengrabber.h"
@@ -23,21 +23,21 @@
 #include "src/utils/screenshotsaver.h"
 #include "src/utils/systemnotification.h"
 #include <QBuffer>
-FlameshotDBusAdapter::FlameshotDBusAdapter(QObject *parent)
-    : QDBusAbstractAdaptor(parent)
+FlameshotDBusService::FlameshotDBusService(QObject *parent)
+    : QObject(parent)
 {
     auto controller =  Controller::getInstance();
     connect(controller, &Controller::captureFailed,
-            this, &FlameshotDBusAdapter::captureFailed);
+            this, &FlameshotDBusService::captureFailed);
     connect(controller, &Controller::captureTaken,
-            this, &FlameshotDBusAdapter::handleCaptureTaken);
+            this, &FlameshotDBusService::handleCaptureTaken);
 }
 
-FlameshotDBusAdapter::~FlameshotDBusAdapter() {
+FlameshotDBusService::~FlameshotDBusService() {
 
 }
 
-void FlameshotDBusAdapter::graphicCapture(QString path, int delay, uint id) {
+void FlameshotDBusService::graphicCapture(QString path, int delay, uint id) {
     CaptureRequest req(CaptureRequest::GRAPHICAL_MODE, delay, path);
 //    if (toClipboard) {
 //        req.addTask(CaptureRequest::CLIPBOARD_SAVE_TASK);
@@ -46,7 +46,7 @@ void FlameshotDBusAdapter::graphicCapture(QString path, int delay, uint id) {
     Controller::getInstance()->requestCapture(req);
 }
 
-void FlameshotDBusAdapter::fullScreen(
+void FlameshotDBusService::fullScreen(
         QString path, bool toClipboard, int delay, bool isRaw, uint id)
 {
     // 直调 D-Bus 也可能传空 path；仅 !toClipboard && !isRaw 时 resolve，
@@ -71,7 +71,7 @@ void FlameshotDBusAdapter::fullScreen(
     Controller::getInstance()->requestCapture(req);
 }
 
-void FlameshotDBusAdapter::captureWindow(
+void FlameshotDBusService::captureWindow(
         QString path, bool toClipboard, int delay, bool isRaw, uint id)
 {
     // 空 path 规则同 fullScreen；光标只读全局 ConfigHandler
@@ -95,11 +95,11 @@ void FlameshotDBusAdapter::captureWindow(
     Controller::getInstance()->requestCapture(req);
 }
 
-void FlameshotDBusAdapter::openLauncher() {
+void FlameshotDBusService::openLauncher() {
     Controller::getInstance()->openLauncherWindow();
 }
 
-void FlameshotDBusAdapter::captureScreen(int number, QString path,
+void FlameshotDBusService::captureScreen(int number, QString path,
                                          bool toClipboard, int delay,
                                          bool isRaw, uint id)
 {
@@ -124,11 +124,11 @@ void FlameshotDBusAdapter::captureScreen(int number, QString path,
     Controller::getInstance()->requestCapture(req);
 }
 
-void FlameshotDBusAdapter::openConfig() {
+void FlameshotDBusService::openConfig() {
     Controller::getInstance()->openConfigWindow();
 }
 
-void FlameshotDBusAdapter::trayIconEnabled(bool enabled) {
+void FlameshotDBusService::trayIconEnabled(bool enabled) {
     auto controller =  Controller::getInstance();
     if (enabled) {
         controller->enableTrayIcon();
@@ -137,14 +137,14 @@ void FlameshotDBusAdapter::trayIconEnabled(bool enabled) {
     }
 }
 
-void FlameshotDBusAdapter::autostartEnabled(bool enabled) {
+void FlameshotDBusService::autostartEnabled(bool enabled) {
     ConfigHandler().setStartupLaunch(enabled);
     auto controller =  Controller::getInstance();
     // Autostart is not saved in a .ini file, requires manual update
     controller->updateConfigComponents();
 }
 
-void FlameshotDBusAdapter::handleCaptureTaken(uint id, const QPixmap &p) {
+void FlameshotDBusService::handleCaptureTaken(uint id, const QPixmap &p) {
     QByteArray byteArray;
     QBuffer buffer(&byteArray);
     p.save(&buffer, "PNG");

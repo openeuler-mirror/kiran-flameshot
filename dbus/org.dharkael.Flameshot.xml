@@ -99,7 +99,6 @@
         Opens the configuration window.
     -->
     <method name="openConfig">
-      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
     </method>
 
     <!--
@@ -110,7 +109,6 @@
     -->
     <method name="trayIconEnabled">
       <arg name="enabled" type="b" direction="in"/>
-      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
     </method>
 
     <!--
@@ -121,7 +119,6 @@
     -->
     <method name="autostartEnabled">
       <arg name="enabled" type="b" direction="in"/>
-      <annotation name="org.freedesktop.DBus.Method.NoReply" value="true"/>
     </method>
 
     <!--

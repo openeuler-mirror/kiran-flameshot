@@ -90,12 +90,7 @@ void ButtonListView::reverseItemCheck(QListWidgetItem *item){
 //选择所有
 void ButtonListView::selectAll() {
     ConfigHandler().setAllTheButtons();
-    for(int i = 0; i < this->count(); ++i) {
-        if(i>12)
-            continue;
-        QListWidgetItem* item = this->item(i);
-        item->setCheckState(Qt::Checked);
-    }
+    updateComponents();
 }
 
 //更新组件

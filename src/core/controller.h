@@ -28,6 +28,7 @@
 #include <QSystemTrayIcon>
 
 class CaptureWidget;
+class QWidget;
 class ConfigWindow;
 class InfoWindow;
 class QSystemTrayIcon;
@@ -63,6 +64,7 @@ public slots:
                               const int timeout = 5000);
 
     void updateConfigComponents();
+    void handleExternalWidgetCreated(QWidget *widget);
     //void trayIconActivated(QSystemTrayIcon::ActivationReason r);
 
 private slots:
@@ -85,6 +87,11 @@ private:
 
     // 只读全局配置，判断本次捕获是否合成鼠标指针（id 保留以兼容调用点）
     bool resolveIncludeCursor(const uint id) const;
+
+    void evaluateQuitAfterCapture();
+
+    // 首次创建 Pin 后，本进程不再截图后退出；不写配置，重启后恢复配置行为。
+    bool m_closeAfterScreenshotDisabledByPin = false;
 
     QMap<uint, CaptureRequest> m_requestMap;
     QPointer<CaptureWidget> m_captureWindow;

@@ -54,19 +54,14 @@ public:
     };
     Q_DECLARE_PUBLIC(SingleApplication)
 
-    SingleApplicationPrivate( SingleApplication *q_ptr );
+    SingleApplicationPrivate( SingleApplication *q_ptr,
+                              const QByteArray &applicationIdUserData );
      ~SingleApplicationPrivate();
 
     void genBlockServerName( int msecs );
     void startPrimary( bool resetMemory );
-    void startSecondary();
     void connectToPrimary(int msecs, ConnectionType connectionType );
     qint64 primaryPid();
-
-#ifdef Q_OS_UNIX
-    void crashHandler();
-    static void terminate( int signum );
-#endif
 
     QSharedMemory *memory;
     SingleApplication *q_ptr;
@@ -74,6 +69,7 @@ public:
     QLocalServer *server;
     quint32 instanceNumber;
     QString blockServerName;
+    QByteArray applicationIdUserData;
     SingleApplication::Options options;
 
 public Q_SLOTS:

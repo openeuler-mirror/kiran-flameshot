@@ -24,6 +24,7 @@
 
 #include "src/widgets/panel/buttonpanel.h"
 #include "zoommagnifier.h"
+#include "capturetoolbarlayout.h"
 #include "src/utils/captureutils.h"
 
 #include <QDir>
@@ -63,8 +64,6 @@ const int CURSOR_WIDTH = 8;
 const int CURSOR_HEIGHT = 18;
 const int INDICATOR_WIDTH =  99;
 const qreal RESIZEPOINT_WIDTH = 15;
-const int BAR_WIDTH = 530;
-const int BAR_HEIGHT = 30;
 }
 
 // CaptureWidget is the main component used to capture the screen. It contains an
@@ -92,7 +91,7 @@ CaptureWidget::CaptureWidget(const uint id, const QString &savePath,
     m_opacity = m_config.contrastOpacityValue();
 
     m_bar = new QWidget(this);
-    m_bar->resize(BAR_WIDTH,BAR_HEIGHT);
+    m_bar->resize(CaptureToolbarLayout::kMinimumWidth, CaptureToolbarLayout::kHeight);
     m_bar->setMouseTracking(true);
     m_bar->setStyleSheet("QWidget{border-radius:4px;padding:2px 4px;background-color:white;}");
     m_bar->move(-500,-500);
@@ -171,6 +170,7 @@ CaptureWidget::CaptureWidget(const uint id, const QString &savePath,
 }
 
 CaptureWidget::~CaptureWidget() {
+    // true→captureTaken，否则→captureFailed；工具成功结束须先发 REQ_CAPTURE_DONE_OK
     if (m_captureDone) {
         emit captureTaken(m_id, this->pixmap());
     } else {
@@ -233,10 +233,7 @@ void CaptureWidget::updateButtons() {
     auto buttons = m_config.getButtons();
     QVector<CaptureButton*> vectorButtons;
 
-    QHBoxLayout* rectLayout = new QHBoxLayout();
-    rectLayout->setMargin(0);
-    rectLayout->setSpacing(0);
-    rectLayout->addSpacing(9);
+    QHBoxLayout* rectLayout = CaptureToolbarLayout::createLayout();
 
     for (const CaptureButton::ButtonType &t: buttons) {
         CaptureButton *b = new CaptureButton(t, this);
@@ -246,14 +243,6 @@ void CaptureWidget::updateButtons() {
         }
         else if(t == CaptureButton::TYPE_SAVEOPTION)
         {
-
-            QLabel* SeparatorLine = new QLabel();
-            SeparatorLine->setFixedSize(1, 20);
-            SeparatorLine->setStyleSheet("QLabel{border: 1px solid rgb(199,199,199);}");
-
-            rectLayout->addSpacing(9);
-            rectLayout->addWidget(SeparatorLine);
-
             // 菜单生命周期与按钮绑定；控制器只填充项并转发信号。
             QMenu *menu = new QMenu(b);
             m_saveMenuController = new SaveMenuController(menu, this);
@@ -266,9 +255,8 @@ void CaptureWidget::updateButtons() {
             connect(m_saveMenuController, &SaveMenuController::setSaveTip, this, &CaptureWidget::setSaveTip);
             connect(m_saveMenuController, &SaveMenuController::menuHide, this, &CaptureWidget::menuHide);
         }
-        //vlayout->addWidget(b);
-        rectLayout->addSpacing(9);
-        rectLayout->addWidget(b);
+        CaptureToolbarLayout::appendButton(
+                    rectLayout, b, t == CaptureButton::TYPE_SAVEOPTION);
 
         b->setColor(m_uiColor);
         makeChild(b);
@@ -279,10 +267,11 @@ void CaptureWidget::updateButtons() {
         vectorButtons << b;
     }
 
-    rectLayout->addSpacing(0);
     rectLayout->addStretch();
 
     m_bar->setLayout(rectLayout);
+    // 按钮数量随配置变化，工具栏宽度至少容纳布局最小宽度，避免重叠或裁切。
+    m_bar->resize(CaptureToolbarLayout::widthFor(*rectLayout), CaptureToolbarLayout::kHeight);
     m_bar->hide();
     makeChild(m_bar);
 
@@ -736,33 +725,20 @@ void CaptureWidget::mouseReleaseEvent(QMouseEvent *e) {
         m_context.selection = extendedRect(&newGeometry);
         updateSizeIndicator();
 
-        if((m_selection->x() + m_selection->width()/2 <= 265 )&& (m_selection->width() <= 530))
-        {
-            if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100 )&& (m_selection->height() <= 220))
-                m_bar->move(m_selection->x(), m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100 )&& (m_selection->height() > 220))
-                m_bar->move(m_selection->x(), m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(m_selection->x() , m_selection->y() + m_selection->height() + 2);
+        QRect bounds = rect();
+        if (m_context.fullscreen) {
+            // 选区和工具栏使用截图窗口坐标，桌面查询使用全局坐标。
+            const QPoint center = mapToGlobal(newGeometry.center());
+            QRect screen = m_context.desktop->screenGeometry(center);
+            // 错排屏幕之间可能有空隙，此时取松开鼠标所在屏。
+            if (!screen.contains(center)) {
+                screen = m_context.desktop->screenGeometry(e->globalPos());
+            }
+            screen.moveTopLeft(mapFromGlobal(screen.topLeft()));
+            bounds = screen.intersected(rect());
         }
-        else if((m_selection->x() + m_selection->width()/2 >= m_context.desktop->screenGeometry().width() - 265 )&& (m_selection->width() <= 530))
-        {
-            if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100) && (m_selection->height() <= 265))
-                m_bar->move(m_selection->x() + m_selection->width() - 530, m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100 )&& (m_selection->height() > 265))
-                m_bar->move(m_selection->x() + m_selection->width() - 530, m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(m_selection->x() + m_selection->width() - 530, m_selection->y() + m_selection->height() + 2);
-        }
-        else
-        {
-            if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100) && (m_selection->height() <= 220))
-                m_bar->move(m_selection->x() + m_selection->width()/2 - 265, m_selection->y() - 35);
-            else if((m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100 )&& (m_selection->height() > 220))
-                m_bar->move(m_selection->x() + m_selection->width()/2 - 265, m_selection->y() + m_selection->height() - 35);
-            else
-                m_bar->move(m_selection->x() + m_selection->width()/2 - 265 , m_selection->y() + m_selection->height() + 2);
-        }
+        m_bar->move(CaptureToolbarLayout::position(
+                    newGeometry, m_bar->width(), bounds.isEmpty() ? rect() : bounds));
 
         m_buttonHandler->updatePosition(newGeometry);
         m_buttonHandler->show();
@@ -915,7 +891,7 @@ void CaptureWidget::setState(CaptureButton *b) {
     if (m_activeButton != b) {
         processTool(b->tool());
     }
-    // Only close activated from button
+    // 工具成功置位 closeOnButtonPressed 后由此关窗（如 Pin 的 m_closeAfterThisPress）
     if (b->tool()->closeOnButtonPressed()) {
         close();
     }
@@ -1035,14 +1011,20 @@ void CaptureWidget::handleButtonSignal(CaptureTool::Request r) {
         }
         break;
     case CaptureTool::REQ_ADD_EXTERNAL_WIDGETS:
-        if (!m_activeTool) {
+    {
+        // 顶层窗生命周期独立于 Capture；只通知上层观察，不转移所有权。
+        if (!m_activeTool)
             break;
-        } else {
-            QWidget *w = m_activeTool->widget();
-            w->setAttribute(Qt::WA_DeleteOnClose);
-            w->show();
-        }
+
+        QWidget *widget = m_activeTool->widget();
+        if (!widget)
+            break;
+
+        widget->setAttribute(Qt::WA_DeleteOnClose);
+        widget->show();
+        emit externalWidgetCreated(widget);
         break;
+    }
     default:
         break;
     }
@@ -1281,7 +1263,8 @@ void CaptureWidget::menuHide()
 
 void CaptureWidget::updateToolBar(QString toolName)
 {
-    if(m_selection->y() + m_selection->height() >= m_context.desktop->screenGeometry().height() - 100)
+    // 跟随工具栏实际摆放方向，避免用主屏高度重复判断。
+    if (m_bar->y() <= m_selection->geometry().bottom())
     {
         m_colorPicker->move(m_bar->x() + m_activeButton->geometry().x() - 18, m_bar->y() - m_colorPicker->height() - 9);
         m_formtip->move(m_bar->x(),m_bar->y() - 9);

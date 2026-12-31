@@ -23,6 +23,7 @@
 #ifndef SINGLE_APPLICATION_H
 #define SINGLE_APPLICATION_H
 
+#include <QtCore/QByteArray>
 #include <QtCore/QtGlobal>
 #include <QtNetwork/QLocalSocket>
 
@@ -83,9 +84,15 @@ public:
      * operations. It does not guarantee that the SingleApplication
      * initialisation will be completed in given time, though is a good hint.
      * Usually 4*timeout would be the worst case (fail) scenario.
+     * @arg {QByteArray} applicationIdUserData - 非空时作为应用实例 ID 的扩展数据。
      * @see See the corresponding QAPPLICATION_CLASS constructor for reference
      */
-    explicit SingleApplication( int &argc, char *argv[], bool allowSecondary = false, Options options = Mode::User, int timeout = 100 );
+    explicit SingleApplication( int &argc,
+                                char *argv[],
+                                bool allowSecondary = false,
+                                Options options = Mode::User,
+                                int timeout = 100,
+                                const QByteArray &applicationIdUserData = QByteArray() );
     ~SingleApplication();
 
     /**

@@ -100,6 +100,7 @@ signals:
     void colorChanged(const QColor &c);
     void thicknessChanged(const int thickness);
     void thicknessCh(const int thickness);
+    void externalWidgetCreated(QWidget *widget);
 
 private slots:
 

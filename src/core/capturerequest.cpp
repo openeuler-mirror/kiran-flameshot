@@ -73,9 +73,9 @@ void CaptureRequest::addTask(CaptureRequest::ExportTask task) {
 void CaptureRequest::exportCapture(const QPixmap &p) {
     if ((m_tasks & ExportTask::FILESYSTEM_SAVE_TASK) != ExportTask::NO_TASK) {
         if (m_path.isEmpty()) {
-            ScreenshotSaver().saveToGUI(p);
+            ScreenshotSaver().saveToFilesystemGUI(p, QStringLiteral("png"));
         } else {
-            ScreenshotSaver().saveTo(p, m_path);
+            ScreenshotSaver().saveToFilesystem(p, m_path, QStringLiteral("png"));
         }
     }
 

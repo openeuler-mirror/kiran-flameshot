@@ -27,13 +27,21 @@
 
 #include <QCoreApplication>
 #include <QDBusConnection>
+#include <QDBusError>
+#include <QDBusPendingReply>
+#include <QElapsedTimer>
 #include <QTextStream>
 #include <QTimer>
+#include <QVariant>
 #include <qt5-log-i.h>
 
 // raw 模式兜底超时（毫秒）
 static const int RAW_WAIT_TIMEOUT_MS = 2000;
 static const int RAW_GUI_WAIT_TIMEOUT_MS = 1000 * 60 * 15; // 15 minutes
+
+// 常驻实例方法调用的阻塞超时（毫秒）。阻塞调用同时承担「等实例就绪」的职责：
+// 调用会触发会话总线激活，超时需要覆盖激活与处理耗时。
+static const int DAEMON_CALL_TIMEOUT_MS = 1000 * 30;
 
 namespace {
 
@@ -50,7 +58,7 @@ const QString &daemonPath()
     return path;
 }
 
-// 与常驻实例的连接不可用时发出通知。既有行为：只通知，不改退出码。
+// 与常驻实例的连接不可用时发出通知，由调用方决定退出码。
 bool notifyIfDisconnected(const QDBusConnection &bus)
 {
     if (bus.isConnected()) {
@@ -59,6 +67,49 @@ bool notifyIfDisconnected(const QDBusConnection &bus)
     KLOG_WARNING() << "cli: session bus is not connected";
     SystemNotification().sendMessage(QObject::tr("Unable to connect via DBus"));
     return false;
+}
+
+// 阻塞等待配置请求的 reply 并分类记录结果。调用方必须先 iface.setTimeout(...)
+// 再发请求，超时才对该请求生效；本函数只负责等待与日志。
+bool waitForResidentReply(QDBusPendingReply<> reply, const QString &method)
+{
+    QElapsedTimer elapsed;
+    elapsed.start();
+    // Qt5 的 waitForFinished() 返回 void：超时表现为错误 reply（NoReply/Timeout），
+    // 不能靠返回值判断是否等到。
+    reply.waitForFinished();
+
+    if (reply.isError()) {
+        const QDBusError error = reply.error();
+        const bool noReplyLike = (error.type() == QDBusError::NoReply
+                                  || error.type() == QDBusError::Timeout);
+        if (noReplyLike) {
+            // NoReply 也可能是总线策略、连接中断等，不能断言一定是本地计时器超时，
+            // 因此保留原始错误名与消息，交给调用方按需排查。
+            KLOG_ERROR().noquote()
+                    << QStringLiteral("cli: resident call not confirmed"
+                                      " method=%1 error=%2 message=%3"
+                                      " note=sent-but-unconfirmed elapsed_ms=%4")
+                       .arg(method)
+                       .arg(error.name())
+                       .arg(error.message())
+                       .arg(elapsed.elapsed());
+        } else {
+            KLOG_ERROR().noquote()
+                    << QStringLiteral("cli: resident call failed"
+                                      " method=%1 error=%2 message=%3 elapsed_ms=%4")
+                       .arg(method)
+                       .arg(error.name())
+                       .arg(error.message())
+                       .arg(elapsed.elapsed());
+        }
+        return false;
+    }
+    KLOG_INFO().noquote()
+            << QStringLiteral("cli: resident call succeeded method=%1 elapsed_ms=%2")
+               .arg(method)
+               .arg(elapsed.elapsed());
+    return true;
 }
 
 // 等待 raw 捕获结果：订阅 DBus 信号 + 超时兜底 + 进入事件循环
@@ -170,7 +221,7 @@ int runCapture(const CliArguments &arguments, QCoreApplication &app,
     }
 
     // 这份 CaptureRequest 只用于生成请求 id；保存意图通过 D-Bus 的 path/toClipboard
-    // 等参数传给常驻实例，由 FlameshotDBusAdapter 按这些参数重建 CaptureRequest。
+    // 等参数传给常驻实例，由 FlameshotDBusService 按这些参数重建 CaptureRequest。
     CaptureRequest req(mode, delay, pathValue,
                        mode == CaptureRequest::SCREEN_MODE ? QVariant(screenNumber)
                                                            : QVariant());
@@ -226,7 +277,7 @@ int runConfig(const CliArguments &arguments)
     const bool help = parser.isSet(arguments.showHelpOption);
     const bool mainColor = parser.isSet(arguments.mainColorOption);
     const bool contrastColor = parser.isSet(arguments.contrastColorOption);
-    const bool someFlagSet = (filename || tray || help ||
+    const bool openConfig = !(autostart || filename || tray || help ||
                               mainColor || contrastColor);
     KLOG_INFO() << "cli: config request"
                 << "autostart=" << autostart
@@ -237,12 +288,31 @@ int runConfig(const CliArguments &arguments)
                 << "contrastcolor=" << contrastColor;
     ConfigHandler config;
 
-    if (autostart) {
+    // 用 &= 汇总回复，避免短路跳过后续配置请求。
+    bool success = true;
+    if (autostart || tray || openConfig) {
         QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
+        if (!notifyIfDisconnected(sessionBus)) {
+            success = false;
+        } else {
             OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
-            iface.autostartEnabled(
-                        parser.value(arguments.autostartOption) != QLatin1String("false"));
+            iface.setTimeout(DAEMON_CALL_TIMEOUT_MS);
+            if (openConfig) {
+                KLOG_INFO() << "cli: open config window on the resident instance";
+                success &= waitForResidentReply(iface.openConfig(), QStringLiteral("openConfig"));
+            }
+            if (autostart) {
+                const bool enabled =
+                        parser.value(arguments.autostartOption) != QLatin1String("false");
+                success &= waitForResidentReply(iface.autostartEnabled(enabled),
+                                                QStringLiteral("autostartEnabled"));
+            }
+            if (tray) {
+                const bool enabled =
+                        parser.value(arguments.trayOption) != QLatin1String("false");
+                success &= waitForResidentReply(iface.trayIconEnabled(enabled),
+                                                QStringLiteral("trayIconEnabled"));
+            }
         }
     }
 
@@ -255,15 +325,6 @@ int runConfig(const CliArguments &arguments)
                 << QStringLiteral("The new pattern is '%1'\n"
                                   "Parsed pattern example: %2\n").arg(newFilename)
                    .arg(fh.parsedPattern());
-    }
-
-    if (tray) {
-        QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
-            OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
-            iface.trayIconEnabled(
-                        parser.value(arguments.trayOption) != QLatin1String("false"));
-        }
     }
 
     if (help) {
@@ -290,17 +351,7 @@ int runConfig(const CliArguments &arguments)
         KLOG_INFO() << "cli: contrast color updated to" << colorCode;
     }
 
-    // Open gui when no options
-    if (!someFlagSet) {
-        KLOG_INFO() << "cli: open config window on the resident instance";
-        QDBusConnection sessionBus = QDBusConnection::sessionBus();
-        if (notifyIfDisconnected(sessionBus)) {
-            OrgDharkaelFlameshotInterface iface(daemonService(), daemonPath(), sessionBus);
-            iface.openConfig();
-        }
-    }
-
-    return 0;
+    return success ? 0 : 1;
 }
 
 // 日志用的子命令名；仅用于输出，不参与任何逻辑判断。

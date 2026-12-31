@@ -23,6 +23,18 @@
 
 #include <QDebug>
 
+namespace {
+
+// pinButtonMigrated 表示当前按钮列表已完成一次性迁移。贴图是否启用只看 buttons。
+// 新版首次保存也要写标记，否则用户取消贴图后，下次读取会被当作旧配置补回。
+// 恢复默认设置会同时清除列表和标记，未保存列表时直接使用含贴图的默认值。
+void saveButtonList(QSettings &settings, const QVector<int> &buttons)
+{
+    settings.setValue(QStringLiteral("buttons"), QVariant::fromValue(buttons.toList()));
+    settings.setValue(QStringLiteral("pinButtonMigrated"), true);
+}
+
+} // namespace
 
 ConfigHandler::ConfigHandler(){
     m_settings.setDefaultFormat(QSettings::IniFormat);
@@ -34,9 +46,15 @@ QVector<CaptureButton::ButtonType> ConfigHandler::getButtons() {
         // TODO: remove toList in v1.0
         QVector<int> buttonsInt =
                 m_settings.value(QStringLiteral("buttons")).value<QList<int> >().toVector();
-        bool modified = normalizeButtons(buttonsInt);
-        if (modified) {
-            m_settings.setValue(QStringLiteral("buttons"), QVariant::fromValue(buttonsInt.toList()));
+        const bool modified = normalizeButtons(buttonsInt);
+        // 旧版只保存按钮 ID，无法区分旧版未提供贴图和用户主动关闭贴图。
+        // 升级或导入未标记的旧列表时只补一次，已有贴图则只标记迁移完成。
+        const bool migratePin = !m_settings.value(QStringLiteral("pinButtonMigrated"), false).toBool();
+        if (migratePin && !buttonsInt.contains(CaptureButton::TYPE_PIN)) {
+            buttonsInt.append(CaptureButton::TYPE_PIN);
+        }
+        if (modified || migratePin) {
+            saveButtonList(m_settings, buttonsInt);
         }
         buttons = fromIntToButton(buttonsInt);
     } else {
@@ -58,9 +76,9 @@ QVector<CaptureButton::ButtonType> ConfigHandler::getButtons() {
                 << CaptureButton::TYPE_EXIT
 //                << CaptureButton::TYPE_IMAGEUPLOADER
 //                << CaptureButton::TYPE_OPEN_APP
-//                << CaptureButton::TYPE_PIN
                 << CaptureButton::TYPE_TEXT
-                << CaptureButton::TYPE_SAVEOPTION;
+                << CaptureButton::TYPE_SAVEOPTION
+                << CaptureButton::TYPE_PIN;
     }
 
     using bt = CaptureButton::ButtonType;
@@ -74,8 +92,7 @@ QVector<CaptureButton::ButtonType> ConfigHandler::getButtons() {
 void ConfigHandler::setButtons(const QVector<CaptureButton::ButtonType> &buttons) {
     QVector<int> l = fromButtonToInt(buttons);
     normalizeButtons(l);
-    // TODO: remove toList in v1.0
-    m_settings.setValue(QStringLiteral("buttons"), QVariant::fromValue(l.toList()));
+    saveButtonList(m_settings, l);
 }
 
 QVector<QColor> ConfigHandler::getUserColors() {
@@ -330,15 +347,7 @@ void ConfigHandler::setDefaults() {
 }
 
 void ConfigHandler::setAllTheButtons() {
-    QVector<int> buttons;
-    auto listTypes = CaptureButton::getIterableButtonTypes();
-    for (const CaptureButton::ButtonType t: listTypes) {
-        {
-            buttons << static_cast<int>(t);
-        }
-    }
-    // TODO: remove toList in v1.0
-    m_settings.setValue(QStringLiteral("buttons"), QVariant::fromValue(buttons.toList()));
+    setButtons(CaptureButton::getIterableButtonTypes());
 }
 
 QString ConfigHandler::configFilePath() const {

@@ -19,19 +19,28 @@
 
 #include <QWidget>
 #include <QGraphicsDropShadowEffect>
+#include <QPixmap>
+#include <QPointer>
+#include <QSize>
 
+class QAction;
 class QVBoxLayout;
 class QLabel;
+class QMenu;
+class QShowEvent;
 
 class PinWidget : public QWidget {
     Q_OBJECT
 public:
     explicit PinWidget(const QPixmap &pixmap, QWidget *parent = nullptr);
+    ~PinWidget() override;
 
     int margin() const;
 
 protected:
+    void showEvent(QShowEvent *event) override;
     void wheelEvent(QWheelEvent *e);
+    void contextMenuEvent(QContextMenuEvent *event) override;
     void mouseDoubleClickEvent(QMouseEvent *);
     void mousePressEvent(QMouseEvent *);
     void mouseMoveEvent(QMouseEvent *);
@@ -39,11 +48,19 @@ protected:
     void leaveEvent(QEvent *);
 
 private:
-    void setScaledPixmap(const QSize &size);
+    void refreshScaledPixmap();
+    QSize logicalContentSize() const;
+    void setScaledPixmap(const QSize &logicalContentSize);
 
     QPixmap m_pixmap;
+    qreal m_scale;
+    QSize m_contentSize;
     QVBoxLayout *m_layout;
     QLabel *m_label;
+    QAction *m_copyAct;
+    QAction *m_saveAct;
+    QAction *m_closeAct;
+    QPointer<QMenu> m_activePopup;
     QPoint m_dragStart;
     qreal m_offsetX, m_offsetY;
     QGraphicsDropShadowEffect *m_shadowEffect;

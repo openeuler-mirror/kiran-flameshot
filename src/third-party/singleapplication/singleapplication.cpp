@@ -33,11 +33,6 @@
 #include <QtNetwork/QLocalServer>
 #include <QtNetwork/QLocalSocket>
 
-#ifdef Q_OS_UNIX
-    #include <signal.h>
-    #include <unistd.h>
-#endif
-
 #ifdef Q_OS_WIN
     #include <windows.h>
     #include <lmcons.h>
@@ -47,7 +42,12 @@
 #include "singleapplication_p.h"
 
 
-SingleApplicationPrivate::SingleApplicationPrivate( SingleApplication *q_ptr ) : q_ptr( q_ptr ) {
+SingleApplicationPrivate::SingleApplicationPrivate(
+        SingleApplication *q_ptr,
+        const QByteArray &applicationIdUserData )
+    : q_ptr( q_ptr ),
+      applicationIdUserData( applicationIdUserData )
+{
     server = nullptr;
     socket = nullptr;
 }
@@ -79,6 +79,13 @@ void SingleApplicationPrivate::genBlockServerName( int timeout )
     appData.addData( SingleApplication::app_t::applicationName().toUtf8() );
     appData.addData( SingleApplication::app_t::organizationName().toUtf8() );
     appData.addData( SingleApplication::app_t::organizationDomain().toUtf8() );
+
+    // 上层可用的会话或部署标识仅非空时参与实例 ID，保持旧调用行为不变。
+    if( ! applicationIdUserData.isEmpty() ) {
+        appData.addData( "application-id-user-data" );
+        appData.addData( QByteArray::number( applicationIdUserData.size() ) );
+        appData.addData( applicationIdUserData );
+    }
 
     if( ! (options & SingleApplication::Mode::ExcludeAppVersion) ) {
         appData.addData( SingleApplication::app_t::applicationVersion().toUtf8() );
@@ -130,11 +137,6 @@ void SingleApplicationPrivate::startPrimary( bool resetMemory )
 {
     Q_Q(SingleApplication);
 
-#ifdef Q_OS_UNIX
-    // Handle any further termination signals to ensure the
-    // QSharedMemory block is deleted even if the process crashes
-    crashHandler();
-#endif
     // Successful creation means that no main process exists
     // So we start a QLocalServer to listen for connections
     QLocalServer::removeServer( blockServerName );
@@ -170,15 +172,6 @@ void SingleApplicationPrivate::startPrimary( bool resetMemory )
     memory->unlock();
 
     instanceNumber = 0;
-}
-
-void SingleApplicationPrivate::startSecondary()
-{
-#ifdef Q_OS_UNIX
-    // Handle any further termination signals to ensure the
-    // QSharedMemory block is deleted even if the process crashes
-    crashHandler();
-#endif
 }
 
 void SingleApplicationPrivate::connectToPrimary( int msecs, ConnectionType connectionType )
@@ -233,34 +226,6 @@ qint64 SingleApplicationPrivate::primaryPid()
 
     return pid;
 }
-
-#ifdef Q_OS_UNIX
-    void SingleApplicationPrivate::crashHandler()
-    {
-        // Handle any further termination signals to ensure the
-        // QSharedMemory block is deleted even if the process crashes
-        signal( SIGHUP,  SingleApplicationPrivate::terminate ); // 1
-        signal( SIGINT,  SingleApplicationPrivate::terminate ); // 2
-        signal( SIGQUIT, SingleApplicationPrivate::terminate ); // 3
-        signal( SIGILL,  SingleApplicationPrivate::terminate ); // 4
-        signal( SIGABRT, SingleApplicationPrivate::terminate ); // 6
-        signal( SIGFPE,  SingleApplicationPrivate::terminate ); // 8
-        signal( SIGBUS,  SingleApplicationPrivate::terminate ); // 10
-        signal( SIGSEGV, SingleApplicationPrivate::terminate ); // 11
-        signal( SIGSYS,  SingleApplicationPrivate::terminate ); // 12
-        signal( SIGPIPE, SingleApplicationPrivate::terminate ); // 13
-        signal( SIGALRM, SingleApplicationPrivate::terminate ); // 14
-        signal( SIGTERM, SingleApplicationPrivate::terminate ); // 15
-        signal( SIGXCPU, SingleApplicationPrivate::terminate ); // 24
-        signal( SIGXFSZ, SingleApplicationPrivate::terminate ); // 25
-    }
-
-    void SingleApplicationPrivate::terminate( int signum )
-    {
-        delete ((SingleApplication*)QCoreApplication::instance())->d_ptr;
-        ::exit( 128 + signum );
-    }
-#endif
 
 /**
  * @brief Executed when a connection has been made to the LocalServer
@@ -359,8 +324,14 @@ void SingleApplicationPrivate::slotClientConnectionClosed( QLocalSocket *closedS
  * @param argv
  * @param {bool} allowSecondaryInstances
  */
-SingleApplication::SingleApplication( int &argc, char *argv[], bool allowSecondary, Options options, int timeout )
-    : app_t( argc, argv ), d_ptr( new SingleApplicationPrivate( this ) )
+SingleApplication::SingleApplication( int &argc,
+                                      char *argv[],
+                                      bool allowSecondary,
+                                      Options options,
+                                      int timeout,
+                                      const QByteArray &applicationIdUserData )
+    : app_t( argc, argv ),
+      d_ptr( new SingleApplicationPrivate( this, applicationIdUserData ) )
 {
     Q_D(SingleApplication);
 
@@ -401,7 +372,6 @@ SingleApplication::SingleApplication( int &argc, char *argv[], bool allowSeconda
             if( allowSecondary ) {
                 inst->secondary += 1;
                 d->instanceNumber = inst->secondary;
-                d->startSecondary();
                 if( d->options & Mode::SecondaryNotification ) {
                     d->connectToPrimary( timeout, SingleApplicationPrivate::SecondaryInstance );
                 }
